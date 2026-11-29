@@ -1,0 +1,191 @@
+<fluent:AppWindow xmlns="https://github.com/avaloniaui"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:fluent="clr-namespace:FluentAvalonia.UI.Controls;assembly=FluentAvalonia"
+                  xmlns:views="clr-namespace:AiStudioProxy.Views"
+                  xmlns:vm="clr-namespace:AiStudioProxy.ViewModels"
+                  x:Class="AiStudioProxy.Views.MainWindow"
+                  Title="AI Studio Proxy"
+                  Width="1180"
+                  Height="800"
+                  MinWidth="900"
+                  MinHeight="620"
+                  Background="{DynamicResource AppBackgroundBrush}"
+                  WindowStartupLocation="CenterScreen"
+                  TransparencyLevelHint="Mica, AcrylicBlur, Blur, None"
+                  ExtendClientAreaToDecorationsHint="True"
+                  ExtendClientAreaTitleBarHeightHint="-1">
+
+  <Design.DataContext>
+    <vm:MainViewModel />
+  </Design.DataContext>
+
+  <Grid RowDefinitions="Auto,*,Auto">
+
+    <!-- ============================ title bar ============================ -->
+    <Grid Grid.Row="0" x:Name="TitleBarRoot" Height="48" ColumnDefinitions="Auto,*,Auto"
+          Background="Transparent">
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10"
+                  VerticalAlignment="Center" Margin="14,0,0,0">
+        <Border Width="24" Height="24" CornerRadius="6"
+                Background="{DynamicResource AccentBrush}">
+          <TextBlock Text="AI" FontSize="10" FontWeight="Bold" Foreground="#05121B"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <TextBlock Text="AI Studio Proxy" FontSize="13" FontWeight="SemiBold"
+                   Foreground="{DynamicResource BodyTextBrush}" VerticalAlignment="Center" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8"
+                  VerticalAlignment="Center" Margin="0,0,150,0">
+        <Border CornerRadius="10" Padding="10,4"
+                Background="{Binding IsRunning, Converter={StaticResource BoolToBrushConverter}, ConverterParameter=success}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Ellipse Width="7" Height="7" VerticalAlignment="Center" Fill="#FFFFFF" />
+            <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="SemiBold"
+                       Foreground="#FFFFFF" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+        <Border CornerRadius="10" Padding="10,4"
+                Background="{DynamicResource CardBackgroundBrush}"
+                BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1">
+          <TextBlock Text="{Binding CurrentAccount}" FontSize="11"
+                     Foreground="{DynamicResource SubtleTextBrush}" VerticalAlignment="Center" />
+        </Border>
+      </StackPanel>
+    </Grid>
+
+    <!-- ============================ body ============================ -->
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
+
+      <!-- navigation rail -->
+      <Border Grid.Column="0" Width="228" Margin="12,0,0,0"
+              Background="{DynamicResource SurfaceBrush}"
+              BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
+              CornerRadius="10" Padding="8">
+        <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+          <StackPanel Grid.Row="0" Spacing="4" Margin="4,8,4,12">
+            <TextBlock Text="WORKSPACE" FontSize="10" FontWeight="SemiBold"
+                       Foreground="{DynamicResource SubtleTextBrush}" Margin="8,0,0,4" />
+          </StackPanel>
+
+          <StackPanel Grid.Row="1" Spacing="2">
+            <RadioButton x:Name="NavAccounts" GroupName="Nav" IsChecked="True" Tag="Accounts"
+                         Classes="navitem" Click="Nav_OnClick">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm0 2c-3.3 0-6 1.8-6 4v2h12v-2c0-2.2-2.7-4-6-4Z"
+                      Fill="{DynamicResource BodyTextBrush}" Width="16" Height="16"
+                      Stretch="Uniform" VerticalAlignment="Center" />
+                <TextBlock Text="Accounts" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+
+            <RadioButton x:Name="NavLogs" GroupName="Nav" Tag="Logs"
+                         Classes="navitem" Click="Nav_OnClick">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M3 5h18v2H3V5Zm0 6h18v2H3v-2Zm0 6h12v2H3v-2Z"
+                      Fill="{DynamicResource BodyTextBrush}" Width="16" Height="16"
+                      Stretch="Uniform" VerticalAlignment="Center" />
+                <TextBlock Text="Live Logs" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+
+            <RadioButton x:Name="NavSettings" GroupName="Nav" Tag="Settings"
+                         Classes="navitem" Click="Nav_OnClick">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M12 8a4 4 0 1 0 4 4 4 4 0 0 0-4-4Zm9 4a7 7 0 0 1-.1 1.2l2 1.6-2 3.4-2.4-1a7.6 7.6 0 0 1-2 1.2l-.4 2.6h-4l-.4-2.6a7.6 7.6 0 0 1-2-1.2l-2.4 1-2-3.4 2-1.6A7 7 0 0 1 3 12a7 7 0 0 1 .1-1.2l-2-1.6 2-3.4 2.4 1a7.6 7.6 0 0 1 2-1.2L7.9 3h4l.4 2.6a7.6 7.6 0 0 1 2 1.2l2.4-1 2 3.4-2 1.6A7 7 0 0 1 21 12Z"
+                      Fill="{DynamicResource BodyTextBrush}" Width="16" Height="16"
+                      Stretch="Uniform" VerticalAlignment="Center" />
+                <TextBlock Text="Settings" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+
+            <RadioButton x:Name="NavAbout" GroupName="Nav" Tag="About"
+                         Classes="navitem" Click="Nav_OnClick">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 4.2a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM13 17h-2v-6h2v6Z"
+                      Fill="{DynamicResource BodyTextBrush}" Width="16" Height="16"
+                      Stretch="Uniform" VerticalAlignment="Center" />
+                <TextBlock Text="About" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+          </StackPanel>
+
+          <StackPanel Grid.Row="3" Spacing="8" Margin="4,12,4,4">
+            <Border Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
+                    CornerRadius="8" Padding="10">
+              <StackPanel Spacing="4">
+                <TextBlock Text="ACCOUNTS" FontSize="10" FontWeight="SemiBold"
+                           Foreground="{DynamicResource SubtleTextBrush}" />
+                <TextBlock Text="{Binding AccountCount}" FontSize="20" FontWeight="SemiBold"
+                           Foreground="{DynamicResource BodyTextBrush}" />
+                <TextBlock Text="{Binding StatusDetail}" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource SubtleTextBrush}" />
+              </StackPanel>
+            </Border>
+
+            <Button Content="Start proxy" Classes="accent"
+                    Command="{Binding StartCommand}"
+                    IsVisible="{Binding CanStart}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Button Content="Stop proxy"
+                    Command="{Binding StopCommand}"
+                    IsVisible="{Binding CanStop}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Button Content="Exit"
+                    Command="{Binding ExitCommand}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    ToolTip.Tip="Stop the proxy and close the app" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- page host -->
+      <Grid Grid.Column="1" Margin="12,0">
+        <views:AccountsView x:Name="AccountsPage" DataContext="{Binding AccountsVm}" />
+        <views:LogsView x:Name="LogsPage" DataContext="{Binding LogsVm}" IsVisible="False" />
+        <views:SettingsView x:Name="SettingsPage" DataContext="{Binding SettingsVm}" IsVisible="False" />
+        <views:AboutView x:Name="AboutPage" DataContext="{Binding AboutVm}" IsVisible="False" />
+      </Grid>
+    </Grid>
+
+    <!-- ============================ sticky footer ============================ -->
+    <Border Grid.Row="2" Margin="12,12,12,12" MinHeight="72"
+            Background="{DynamicResource FooterBackgroundBrush}"
+            BorderBrush="{DynamicResource FooterStrokeBrush}" BorderThickness="1"
+            CornerRadius="10" Padding="16,12">
+      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+
+        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+          <TextBlock Text="ENDPOINT" FontSize="10" FontWeight="SemiBold"
+                     Foreground="{DynamicResource SubtleTextBrush}" />
+          <SelectableTextBlock Text="{Binding ProxyUrl}"
+                               FontFamily="{DynamicResource MonoFont}"
+                               FontSize="13"
+                               Foreground="{DynamicResource MonoTextBrush}" />
+        </StackPanel>
+
+        <Button Grid.Row="0" Grid.Column="1" Content="Copy URL"
+                Command="{Binding CopyUrlCommand}"
+                VerticalAlignment="Center" Margin="12,0,0,0" />
+
+        <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4" Margin="0,10,0,0">
+          <TextBlock Text="API TOKEN" FontSize="10" FontWeight="SemiBold"
+                     Foreground="{DynamicResource SubtleTextBrush}" />
+          <SelectableTextBlock Text="{Binding MaskedToken}"
+                               FontFamily="{DynamicResource MonoFont}"
+                               FontSize="13"
+                               Foreground="{DynamicResource MonoTextBrush}" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                    VerticalAlignment="Bottom" Margin="12,10,0,0">
+          <Button Content="Copy token" Command="{Binding CopyTokenCommand}" />
+          <Button Content="Regenerate" Command="{Binding RegenerateTokenCommand}" />
+          <Button Content="Show" Command="{Binding ToggleTokenCommand}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</fluent:AppWindow>

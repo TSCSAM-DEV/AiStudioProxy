@@ -1,0 +1,22 @@
+## Build output
+bin/
+obj/
+publish/
+
+## User state must never be committed: accounts, tokens and quota history are per-machine
+accounts/
+accounts.json
+proxy-token
+usage-stats.json
+appsettings.json
+.state/
+
+## IDE
+.vs/
+.vscode/
+*.user
+*.suo
+
+## OS
+Thumbs.db
+desktop.ini

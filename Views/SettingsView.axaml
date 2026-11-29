@@ -1,0 +1,239 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:AiStudioProxy.ViewModels"
+             x:Class="AiStudioProxy.Views.SettingsView">
+
+  <UserControl.Styles>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
+      <Setter Property="Margin" Value="2,0,0,6" />
+    </Style>
+    <Style Selector="Border.group">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
+    <Style Selector="TextBlock.rowtitle">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource BodyTextBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.rowhint">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="0">
+
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="4,4,4,12">
+      <StackPanel Grid.Column="0" Spacing="2">
+        <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold"
+                   Foreground="{DynamicResource BodyTextBrush}" />
+        <TextBlock Text="Endpoint, rotation and appearance." FontSize="12"
+                   Foreground="{DynamicResource SubtleTextBrush}" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button Content="Reload" Command="{Binding ReloadCommand}" />
+        <Button Content="Save" Classes="accent" Command="{Binding SaveCommand}" />
+      </StackPanel>
+    </Grid>
+
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="18" Margin="4,0,4,12">
+
+        <!-- endpoint -->
+        <StackPanel Spacing="6">
+          <TextBlock Text="ENDPOINT" Classes="section" />
+          <Border Classes="group">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
+
+              <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Bind address" Classes="rowtitle" />
+                <TextBlock Classes="rowhint"
+                           Text="127.0.0.1 keeps the proxy local. Use 0.0.0.0 only on a trusted network." />
+              </StackPanel>
+              <TextBox Grid.Row="0" Grid.Column="1" Width="200"
+                       Text="{Binding Host, Mode=TwoWay}" />
+
+              <Border Grid.Row="1" Grid.ColumnSpan="2" Height="1" Margin="0,12"
+                      Background="{DynamicResource CardStrokeBrush}" />
+
+              <StackPanel Grid.Row="2" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Port" Classes="rowtitle" />
+                <TextBlock Classes="rowhint"
+                           Text="OpenAI compatible base URL becomes http://host:port/v1." />
+              </StackPanel>
+              <NumericUpDown Grid.Row="2" Grid.Column="1" Width="200"
+                             Minimum="1" Maximum="65535" Increment="1"
+                             Value="{Binding Port, Mode=TwoWay}" />
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <!-- routing -->
+        <StackPanel Spacing="6">
+          <TextBlock Text="ROUTING" Classes="section" />
+          <Border Classes="group">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+
+              <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Default model" Classes="rowtitle" />
+                <TextBlock Classes="rowhint"
+                           Text="Used when a request does not specify a model." />
+              </StackPanel>
+              <ComboBox Grid.Row="0" Grid.Column="1" Width="240"
+                        ItemsSource="{Binding ModelChoices}"
+                        SelectedItem="{Binding Model, Mode=TwoWay}" />
+
+              <Border Grid.Row="1" Grid.ColumnSpan="2" Height="1" Margin="0,12"
+                      Background="{DynamicResource CardStrokeBrush}" />
+
+              <StackPanel Grid.Row="2" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Rotation strategy" Classes="rowtitle" />
+                <TextBlock Classes="rowhint"
+                           Text="RoundRobin spreads requests evenly across accounts. HighestRemainingQuota prefers the account with the most headroom left. SequentialFailover keeps one account serving until its quota is used up, then moves to the next one." />
+              </StackPanel>
+              <ComboBox Grid.Row="2" Grid.Column="1" Width="240"
+                        ItemsSource="{Binding RotationChoices}"
+                        SelectedItem="{Binding RotationStrategy, Mode=TwoWay}" />
+
+              <Border Grid.Row="3" Grid.ColumnSpan="2" Height="1" Margin="0,12"
+                      Background="{DynamicResource CardStrokeBrush}" />
+
+              <StackPanel Grid.Row="4" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Quota cooldown (seconds)" Classes="rowtitle" />
+                <TextBlock Classes="rowhint"
+                           Text="How long an account is parked after Google reports RESOURCE_EXHAUSTED. Minimum 60." />
+              </StackPanel>
+              <NumericUpDown Grid.Row="4" Grid.Column="1" Width="240"
+                             Minimum="60" Maximum="3600" Increment="30"
+                             Value="{Binding CooldownSeconds, Mode=TwoWay}" />
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <!-- appearance -->
+        <StackPanel Spacing="6">
+          <TextBlock Text="APPEARANCE AND STARTUP" Classes="section" />
+          <Border Classes="group">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+
+              <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Theme" Classes="rowtitle" />
+                <TextBlock Classes="rowhint" Text="Follow Windows or force a mode." />
+              </StackPanel>
+              <ComboBox Grid.Row="0" Grid.Column="1" Width="240"
+                        ItemsSource="{Binding ThemeChoices}"
+                        SelectedItem="{Binding Theme, Mode=TwoWay}" />
+
+              <Border Grid.Row="1" Grid.ColumnSpan="2" Height="1" Margin="0,12"
+                      Background="{DynamicResource CardStrokeBrush}" />
+
+              <StackPanel Grid.Row="2" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Minimize to tray on close" Classes="rowtitle" />
+                <TextBlock Classes="rowhint"
+                           Text="Closing the window keeps the proxy alive in the notification area." />
+              </StackPanel>
+              <ToggleSwitch Grid.Row="2" Grid.Column="1" HorizontalAlignment="Right"
+                            IsChecked="{Binding MinimizeToTray, Mode=TwoWay}" />
+
+              <Border Grid.Row="3" Grid.ColumnSpan="2" Height="1" Margin="0,12"
+                      Background="{DynamicResource CardStrokeBrush}" />
+
+              <StackPanel Grid.Row="4" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Start with Windows" Classes="rowtitle" />
+                <TextBlock Classes="rowhint" Text="Registers the app under the current user's Run key." />
+              </StackPanel>
+              <ToggleSwitch Grid.Row="4" Grid.Column="1" HorizontalAlignment="Right"
+                            IsChecked="{Binding StartWithWindows, Mode=TwoWay}" />
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <!-- advanced -->
+        <StackPanel Spacing="6">
+          <TextBlock Text="ADVANCED" Classes="section" />
+          <Border Classes="group">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+
+              <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Upstream proxy" Classes="rowtitle" />
+                <TextBlock Classes="rowhint"
+                           Text="Optional HTTP or HTTPS proxy for the gRPC connection, for example http://127.0.0.1:8080." />
+              </StackPanel>
+              <TextBox Grid.Row="0" Grid.Column="1" Width="240"
+                       Watermark="none"
+                       Text="{Binding UpstreamProxy, Mode=TwoWay}" />
+
+              <Border Grid.Row="1" Grid.ColumnSpan="2" Height="1" Margin="0,12"
+                      Background="{DynamicResource CardStrokeBrush}" />
+
+              <StackPanel Grid.Row="2" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Request timeout (seconds)" Classes="rowtitle" />
+                <TextBlock Classes="rowhint" Text="Upper bound for a single upstream generation." />
+              </StackPanel>
+              <NumericUpDown Grid.Row="2" Grid.Column="1" Width="240"
+                             Minimum="30" Maximum="1800" Increment="30"
+                             Value="{Binding TimeoutSeconds, Mode=TwoWay}" />
+
+              <Border Grid.Row="3" Grid.ColumnSpan="2" Height="1" Margin="0,12"
+                      Background="{DynamicResource CardStrokeBrush}" />
+
+              <StackPanel Grid.Row="4" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Legacy model aliases" Classes="rowtitle" />
+                <TextBlock Classes="rowhint"
+                           Text="Map older Gemini names onto the two Android Studio experiences." />
+              </StackPanel>
+              <ToggleSwitch Grid.Row="4" Grid.Column="1" HorizontalAlignment="Right"
+                            IsChecked="{Binding LegacyAliases, Mode=TwoWay}" />
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <!-- storage -->
+        <StackPanel Spacing="6">
+          <TextBlock Text="STORAGE" Classes="section" />
+          <Border Classes="group">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+              <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4" Margin="0,0,16,0">
+                <TextBlock Text="State directory" Classes="rowtitle" />
+                <SelectableTextBlock Text="{Binding StateDirectory}" FontSize="11"
+                                     FontFamily="{DynamicResource MonoFont}"
+                                     Foreground="{DynamicResource SubtleTextBrush}"
+                                     TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Row="0" Grid.Column="1" Content="Open folder"
+                      Command="{Binding OpenStateFolderCommand}" VerticalAlignment="Center" />
+
+              <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4" Margin="0,12,16,0">
+                <TextBlock Text="Proxy token file" Classes="rowtitle" />
+                <SelectableTextBlock Text="{Binding TokenPath}" FontSize="11"
+                                     FontFamily="{DynamicResource MonoFont}"
+                                     Foreground="{DynamicResource SubtleTextBrush}"
+                                     TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </StackPanel>
+
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="2" IsVisible="{Binding IsDirty}" CornerRadius="8" Padding="14,9"
+            Background="{DynamicResource CardBackgroundBrush}"
+            BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1" Margin="4,8,4,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="You have unsaved changes." FontSize="12" VerticalAlignment="Center"
+                   Foreground="{DynamicResource SubtleTextBrush}" />
+        <Button Grid.Column="1" Content="Save now" Classes="accent" Command="{Binding SaveCommand}" />
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

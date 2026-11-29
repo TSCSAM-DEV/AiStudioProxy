@@ -1,0 +1,170 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:AiStudioProxy.ViewModels"
+             x:Class="AiStudioProxy.Views.AccountsView">
+
+  <UserControl.Styles>
+    <Style Selector="Button.ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*" Margin="0">
+
+    <!-- header -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="4,4,4,12">
+      <StackPanel Grid.Column="0" Spacing="2">
+        <TextBlock Text="Accounts" FontSize="24" FontWeight="SemiBold"
+                   Foreground="{DynamicResource BodyTextBrush}" />
+        <TextBlock Text="Sign in with Google once per account. Requests rotate across every enabled account."
+                   FontSize="12" Foreground="{DynamicResource SubtleTextBrush}" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <TextBox Width="200" Watermark="Filter accounts"
+                 Text="{Binding SearchText, Mode=TwoWay}" VerticalAlignment="Center" />
+        <Button Content="Refresh quota"
+                Command="{Binding RefreshQuotaCommand}"
+                IsEnabled="{Binding IsRefreshingQuota, Converter={StaticResource InverseBoolConverter}}" />
+        <Button Content="Add account" Classes="accent"
+                Command="{Binding AddAccountCommand}" />
+      </StackPanel>
+    </Grid>
+
+    <!-- busy strip -->
+    <Border Grid.Row="1" IsVisible="{Binding IsBusy}" CornerRadius="8" Padding="14,10"
+            Background="{DynamicResource CardBackgroundBrush}"
+            BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
+            Margin="0,0,0,12">
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <ProgressBar IsIndeterminate="True" Width="90" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding BusyText}" VerticalAlignment="Center"
+                   Foreground="{DynamicResource BodyTextBrush}" FontSize="12" />
+      </StackPanel>
+    </Border>
+
+    <!-- empty state -->
+    <Border Grid.Row="2" IsVisible="{Binding IsEmpty}"
+            Background="{DynamicResource CardBackgroundBrush}"
+            BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
+            CornerRadius="10" Padding="40" Margin="4"
+            HorizontalAlignment="Stretch" VerticalAlignment="Top">
+      <StackPanel Spacing="10" HorizontalAlignment="Center" MaxWidth="420">
+        <Path Data="M12 2 3 6v6c0 5 3.8 9.3 9 10 5.2-.7 9-5 9-10V6l-9-4Zm0 6a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Zm0 11c-2 0-3.7-1-4.7-2.6.3-1.6 3.2-2.4 4.7-2.4s4.4.8 4.7 2.4A5.6 5.6 0 0 1 12 19Z"
+              Width="44" Height="44" Stretch="Uniform"
+              Fill="{DynamicResource SubtleTextBrush}" HorizontalAlignment="Center" />
+        <TextBlock Text="No Google accounts yet" FontSize="16" FontWeight="SemiBold"
+                   HorizontalAlignment="Center" Foreground="{DynamicResource BodyTextBrush}" />
+        <TextBlock TextWrapping="Wrap" TextAlignment="Center" FontSize="12"
+                   Foreground="{DynamicResource SubtleTextBrush}"
+                   Text="Add the Google account that owns your Android Studio quota. The app opens a browser, you approve access once, and the refresh token is stored under your user profile." />
+        <Button Content="Add Google account" Classes="accent"
+                Command="{Binding AddAccountCommand}"
+                HorizontalAlignment="Center" Margin="0,8,0,0" />
+      </StackPanel>
+    </Border>
+
+    <!-- account cards -->
+    <ScrollViewer Grid.Row="2" IsVisible="{Binding HasItems}" VerticalScrollBarVisibility="Auto">
+      <ItemsControl ItemsSource="{Binding Items}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:AccountCardViewModel">
+            <Border Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
+                    CornerRadius="10" Padding="16" Margin="4,0,4,10">
+              <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+
+                <!-- avatar -->
+                <Border Grid.Row="0" Grid.RowSpan="2" Grid.Column="0"
+                        Width="42" Height="42" CornerRadius="21"
+                        Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
+                        Margin="0,0,14,0" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Initials}" FontSize="14" FontWeight="SemiBold"
+                             HorizontalAlignment="Center" VerticalAlignment="Center"
+                             Foreground="{DynamicResource BodyTextBrush}" />
+                </Border>
+
+                <!-- identity -->
+                <StackPanel Grid.Row="0" Grid.Column="1" Spacing="3">
+                  <TextBlock Text="{Binding Label}" FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource BodyTextBrush}" />
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="{Binding Backend}" FontSize="11"
+                               Foreground="{DynamicResource SubtleTextBrush}" />
+                    <TextBlock Text="{Binding AddedDisplay}" FontSize="11"
+                               Foreground="{DynamicResource SubtleTextBrush}" />
+                    <TextBlock Text="{Binding LastUsedDisplay}" FontSize="11"
+                               Foreground="{DynamicResource SubtleTextBrush}" />
+                  </StackPanel>
+                </StackPanel>
+
+                <!-- actions -->
+                <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="6"
+                            VerticalAlignment="Top">
+                  <Border CornerRadius="8" Padding="9,3" VerticalAlignment="Center"
+                          Background="{DynamicResource SurfaceBrush}"
+                          BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1">
+                    <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{Binding StatusKey, Converter={StaticResource KeyToBrushConverter}}" />
+                  </Border>
+                  <ToggleSwitch IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                OnContent="" OffContent=""
+                                Command="{Binding $parent[ItemsControl].DataContext.ToggleCommand}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="Enable or disable this account" />
+                  <Button Content="Remove" Classes="ghost"
+                          Command="{Binding $parent[ItemsControl].DataContext.RemoveCommand}"
+                          CommandParameter="{Binding}" />
+                </StackPanel>
+
+                <!-- remaining quota, one bar per served model -->
+                <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                            Spacing="6" Margin="0,12,0,0">
+
+                  <TextBlock Text="{Binding QuotaCaption}" FontSize="10" FontWeight="SemiBold"
+                             Foreground="{DynamicResource SubtleTextBrush}" />
+
+                  <ItemsControl ItemsSource="{Binding QuotaRows}" IsVisible="{Binding HasQuota}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Grid ColumnDefinitions="190,*,52,86" Margin="0,1">
+                          <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="11"
+                                     Foreground="{DynamicResource BodyTextBrush}"
+                                     TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
+                                       Value="{Binding Percent, Mode=OneWay}"
+                                       Height="6" VerticalAlignment="Center"
+                                       Foreground="{Binding StatusKey, Converter={StaticResource KeyToBrushConverter}}"
+                                       Background="{DynamicResource SurfaceBrush}" />
+                          <TextBlock Grid.Column="2" Text="{Binding PercentText}" FontSize="11"
+                                     FontWeight="SemiBold" HorizontalAlignment="Right"
+                                     VerticalAlignment="Center"
+                                     Foreground="{Binding StatusKey, Converter={StaticResource KeyToBrushConverter}}" />
+                          <TextBlock Grid.Column="3" Text="{Binding ResetText}" FontSize="10"
+                                     HorizontalAlignment="Right" VerticalAlignment="Center"
+                                     Foreground="{DynamicResource SubtleTextBrush}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+
+                  <TextBlock Text="{Binding QuotaError}" IsVisible="{Binding HasQuotaError}"
+                             FontSize="11" TextWrapping="Wrap"
+                             Foreground="{DynamicResource DangerBrush}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

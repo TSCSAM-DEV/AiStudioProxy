@@ -1,0 +1,124 @@
+syntax = "proto3";
+
+package google.gca.aicode.v1;
+
+option csharp_namespace = "AiStudioProxy.Proto.Aicode";
+
+import "google/protobuf/field_mask.proto";
+
+message UserSettings {
+  string name = 1;
+  optional bool data_collection_optin = 2;
+}
+
+message GetUserSettingsRequest {
+  string name = 1;
+}
+
+message UpdateUserSettingsRequest {
+  google.gca.aicode.v1.UserSettings user_settings = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message GetUserInfoRequest {
+  string name = 1;
+}
+
+message UserInfo {
+  string name = 1;
+  google.gca.aicode.v1.UserTier legacy_tier = 2;
+}
+
+message UserTier {
+  string id = 1;
+}
+
+message FetchConfigRequest {
+}
+
+message FetchConfigResponse {
+  google.gca.aicode.v1.FetchConfigResponse.ExperimentConfig experiment_config = 1;
+  repeated google.gca.aicode.v1.FetchConfigResponse.Experience available_experiences = 2;
+  repeated google.gca.aicode.v1.FetchConfigResponse.Model available_models = 3;
+  message ExperimentConfig {
+    repeated int32 enabled_experiment_ids = 1;
+    repeated google.gca.aicode.v1.FetchConfigResponse.ExperimentConfig.ExperimentFlag experiment_flags = 2;
+    message ExperimentFlag {
+      string name = 1;
+      oneof value {
+        bool bool_value = 2;
+        double float_value = 3;
+        int64 int_value = 4;
+        string string_value = 5;
+        google.gca.aicode.v1.FetchConfigResponse.ExperimentConfig.ExperimentFlag.Int32List int32_list_value = 6;
+        google.gca.aicode.v1.FetchConfigResponse.ExperimentConfig.ExperimentFlag.Int64List int64_list_value = 7;
+        google.gca.aicode.v1.FetchConfigResponse.ExperimentConfig.ExperimentFlag.StringList string_list_value = 8;
+      }
+      message Int32List {
+        repeated int32 values = 1;
+      }
+      message Int64List {
+        repeated int64 values = 1;
+      }
+      message StringList {
+        repeated string values = 1;
+      }
+    }
+  }
+  message Model {
+    enum Feature {
+      FEATURE_UNSPECIFIED = 0;
+      IMAGE_INPUT = 1;
+      IMAGE_OUTPUT = 2;
+      JSON_SCHEMA_OUTPUT = 3;
+      BROWSE_AS_A_TOOL = 4;
+      SEARCH_AS_A_TOOL = 5;
+      TOP_P = 6;
+      AUDIO_INPUT = 7;
+      AUDIO_OUTPUT = 8;
+      CODE_EXECUTION = 9;
+      FUNCTION_CALLING = 10;
+      THINKING = 11;
+      THINKING_LEVEL = 12;
+    }
+    string model_id = 1;
+    string name = 2;
+    string display_name = 3;
+    string base_model_id = 4;
+    string version = 5;
+    string description = 6;
+    repeated google.gca.aicode.v1.FetchConfigResponse.ThinkingConfig.ThinkingLevel supported_thinking_levels = 9;
+    repeated google.gca.aicode.v1.FetchConfigResponse.Model.Feature supported_features = 10;
+    optional int32 input_token_limit = 7;
+    optional int32 output_token_limit = 8;
+    optional google.gca.aicode.v1.FetchConfigResponse.Model.GenerationConfig generation_config = 11;
+    message GenerationConfig {
+      optional google.gca.aicode.v1.FetchConfigResponse.ThinkingConfig thinking_config = 1;
+      optional int32 max_output_tokens = 2;
+    }
+  }
+  message ThinkingConfig {
+    enum ThinkingLevel {
+      THINKING_LEVEL_UNSPECIFIED = 0;
+      MINIMAL = 1;
+      LOW = 2;
+      MEDIUM = 3;
+      HIGH = 4;
+      EXTRA_HIGH = 5;
+    }
+    optional bool include_thoughts = 1;
+    optional int32 thinking_budget = 2;
+    optional google.gca.aicode.v1.FetchConfigResponse.ThinkingConfig.ThinkingLevel thinking_level = 3;
+  }
+  message Experience {
+    string name = 1;
+    google.gca.aicode.v1.FetchConfigResponse.Model model = 2;
+  }
+}
+
+service ManagementService {
+  rpc GetUserSettings (google.gca.aicode.v1.GetUserSettingsRequest) returns (google.gca.aicode.v1.UserSettings);
+  rpc UpdateUserSettings (google.gca.aicode.v1.UpdateUserSettingsRequest) returns (google.gca.aicode.v1.UserSettings);
+  rpc GetUserInfo (google.gca.aicode.v1.GetUserInfoRequest) returns (google.gca.aicode.v1.UserInfo);
+  rpc FetchConfig (google.gca.aicode.v1.FetchConfigRequest) returns (google.gca.aicode.v1.FetchConfigResponse);
+}

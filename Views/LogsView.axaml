@@ -1,0 +1,100 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:AiStudioProxy.ViewModels"
+             xmlns:models="clr-namespace:AiStudioProxy.Models"
+             x:Class="AiStudioProxy.Views.LogsView">
+
+  <Grid RowDefinitions="Auto,*" Margin="0">
+
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="4,4,4,12">
+      <StackPanel Grid.Column="0" Spacing="2">
+        <TextBlock Text="Live logs" FontSize="24" FontWeight="SemiBold"
+                   Foreground="{DynamicResource BodyTextBrush}" />
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock Text="Every proxied request, newest first." FontSize="12"
+                     Foreground="{DynamicResource SubtleTextBrush}" />
+          <TextBlock Text="{Binding TotalCount}" FontSize="12" FontWeight="SemiBold"
+                     Foreground="{DynamicResource SubtleTextBrush}" />
+        </StackPanel>
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <TextBox Width="190" Watermark="Filter path, model, status"
+                 Text="{Binding FilterText, Mode=TwoWay}" />
+        <CheckBox Content="Auto-scroll" IsChecked="{Binding AutoScroll, Mode=TwoWay}"
+                  VerticalAlignment="Center" />
+        <Button Content="Clear" Command="{Binding ClearCommand}" />
+      </StackPanel>
+    </Grid>
+
+    <Border Grid.Row="1"
+            Background="{DynamicResource CardBackgroundBrush}"
+            BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
+            CornerRadius="10" ClipToBounds="True" Margin="4">
+      <Grid RowDefinitions="Auto,*">
+
+        <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="0,0,0,1"
+                Padding="14,9">
+          <Grid ColumnDefinitions="76,64,*,190,120,70,80">
+            <TextBlock Grid.Column="0" Text="TIME" FontSize="10" FontWeight="SemiBold"
+                       Foreground="{DynamicResource SubtleTextBrush}" />
+            <TextBlock Grid.Column="1" Text="METHOD" FontSize="10" FontWeight="SemiBold"
+                       Foreground="{DynamicResource SubtleTextBrush}" />
+            <TextBlock Grid.Column="2" Text="PATH" FontSize="10" FontWeight="SemiBold"
+                       Foreground="{DynamicResource SubtleTextBrush}" />
+            <TextBlock Grid.Column="3" Text="MODEL" FontSize="10" FontWeight="SemiBold"
+                       Foreground="{DynamicResource SubtleTextBrush}" />
+            <TextBlock Grid.Column="4" Text="ACCOUNT" FontSize="10" FontWeight="SemiBold"
+                       Foreground="{DynamicResource SubtleTextBrush}" />
+            <TextBlock Grid.Column="5" Text="STATUS" FontSize="10" FontWeight="SemiBold"
+                       Foreground="{DynamicResource SubtleTextBrush}" />
+            <TextBlock Grid.Column="6" Text="LATENCY" FontSize="10" FontWeight="SemiBold"
+                       Foreground="{DynamicResource SubtleTextBrush}" />
+          </Grid>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" x:Name="LogScroller" VerticalScrollBarVisibility="Auto">
+          <ItemsControl ItemsSource="{Binding Items}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="models:ProxyLogEntry">
+                <Border BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="0,0,0,1"
+                        Padding="14,8">
+                  <Grid ColumnDefinitions="76,64,*,190,120,70,80">
+                    <TextBlock Grid.Column="0" Text="{Binding TimeDisplay}" FontSize="12"
+                               FontFamily="{DynamicResource MonoFont}"
+                               Foreground="{DynamicResource SubtleTextBrush}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Method}" FontSize="12"
+                               FontFamily="{DynamicResource MonoFont}"
+                               Foreground="{DynamicResource SubtleTextBrush}" />
+                    <TextBlock Grid.Column="2" Text="{Binding Path}" FontSize="12"
+                               FontFamily="{DynamicResource MonoFont}"
+                               Foreground="{DynamicResource MonoTextBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="3" Text="{Binding Model}" FontSize="12"
+                               Foreground="{DynamicResource BodyTextBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="4" Text="{Binding Account}" FontSize="11"
+                               Foreground="{DynamicResource SubtleTextBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="5" Text="{Binding StatusCode}" FontSize="12"
+                               FontWeight="SemiBold" FontFamily="{DynamicResource MonoFont}"
+                               Foreground="{Binding StatusCode, Converter={StaticResource StatusToBrushConverter}}" />
+                    <TextBlock Grid.Column="6" Text="{Binding LatencyDisplay}" FontSize="11"
+                               FontFamily="{DynamicResource MonoFont}"
+                               Foreground="{DynamicResource SubtleTextBrush}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+
+        <TextBlock Grid.Row="1" Text="Nothing here yet. Send a request to the proxy and it will appear."
+                   IsVisible="{Binding IsEmpty}"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   FontSize="12" Foreground="{DynamicResource SubtleTextBrush}" />
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

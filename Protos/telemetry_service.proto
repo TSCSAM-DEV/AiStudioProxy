@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package google.gca.aicode.v1;
+
+option csharp_namespace = "AiStudioProxy.Proto.Aicode";
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+enum Method {
+  METHOD_UNSPECIFIED = 0;
+  GENERATE_CODE = 1;
+  COMPLETE_CODE = 2;
+  TRANSFORM_CODE = 3;
+  CHAT = 4;
+}
+
+message SendTelemetryRequest {
+  repeated google.gca.aicode.v1.FeedbackMetric feedback_metrics = 2;
+}
+
+message SendTelemetryResponse {
+}
+
+message FeedbackMetric {
+  google.protobuf.Timestamp event_time = 1;
+  string response_id = 2;
+  oneof event {
+    google.gca.aicode.v1.SuggestionOffered suggestion_offered = 3;
+    google.gca.aicode.v1.SuggestionInteraction suggestion_interaction = 4;
+  }
+}
+
+message SuggestionOffered {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    NO_ERROR = 1;
+    ERROR = 2;
+    CANCELLED = 3;
+    EMPTY = 4;
+  }
+  google.gca.aicode.v1.Method method = 1;
+  google.gca.aicode.v1.SuggestionOffered.Status status = 2;
+  google.protobuf.Duration first_message_latency = 3;
+  google.protobuf.Duration response_latency = 4;
+  bool displayed = 5;
+  google.protobuf.Duration e2e_latency = 6;
+  google.protobuf.Duration display_duration = 7;
+  string programming_language = 8;
+}
+
+message SuggestionInteraction {
+  enum InteractionType {
+    INTERACTION_TYPE_UNSPECIFIED = 0;
+    THUMBS_UP = 1;
+    THUMBS_DOWN = 2;
+    ACCEPT = 3;
+    ACCEPT_PARTIALLY = 4;
+    REJECT = 5;
+    COPY = 6;
+  }
+  google.gca.aicode.v1.SuggestionInteraction.InteractionType interaction = 1;
+  int32 accepted_lines = 6;
+  int32 accepted_characters = 7;
+  int32 candidate_index = 9;
+  optional int32 accepted_comment_lines = 8;
+}
+
+service TelemetryService {
+  rpc SendTelemetry (google.gca.aicode.v1.SendTelemetryRequest) returns (google.gca.aicode.v1.SendTelemetryResponse);
+}

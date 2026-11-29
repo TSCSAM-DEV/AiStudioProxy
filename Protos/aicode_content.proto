@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package google.gca.aicode.v1;
+
+option csharp_namespace = "AiStudioProxy.Proto.Aicode";
+
+enum DiffChangeType {
+  DIFF_CHANGE_TYPE_UNSPECIFIED = 0;
+  INSERT = 1;
+  DELETE = 2;
+  UNCHANGED = 3;
+}
+
+message CodeBlock {
+  string content = 1;
+  string programming_language = 2;
+}
+
+message SourceFile {
+  enum InclusionReason {
+    INCLUSION_REASON_UNSPECIFIED = 0;
+    ACTIVE = 1;
+    OPEN = 2;
+    RECENTLY_CLOSED = 3;
+    RECENTLY_EDITED = 4;
+    COLOCATED = 5;
+    RELATED = 6;
+    USER_SELECTED = 7;
+  }
+  repeated google.gca.aicode.v1.SourceFile.InclusionReason inclusion_reason = 1;
+  string file_uri = 2;
+  repeated google.gca.aicode.v1.SourceFile.FileSegment segments = 4;
+  optional string programming_language = 3;
+  message FileSegment {
+    string content = 1;
+    bool is_selected = 2;
+  }
+}
+
+message FileEdit {
+  enum EditType {
+    EDIT_TYPE_UNSPECIFIED = 0;
+    TYPED = 1;
+    PASTED = 2;
+    AI_GENERATED = 3;
+  }
+  string file_uri = 1;
+  repeated google.gca.aicode.v1.CodeEdit edit = 2;
+  google.gca.aicode.v1.FileEdit.EditType edit_type = 3;
+}
+
+message CodeEdit {
+  int32 start_line = 1;
+  int32 end_line = 2;
+  repeated google.gca.aicode.v1.DiffLine lines = 3;
+}
+
+message DiffLine {
+  string text = 1;
+  google.gca.aicode.v1.DiffChangeType type = 2;
+  google.gca.aicode.v1.CharacterDiff character_diff = 3;
+}
+
+message CharacterDiff {
+  repeated google.gca.aicode.v1.CharacterDiffChange changes = 1;
+}
+
+message CharacterDiffChange {
+  string text = 1;
+  google.gca.aicode.v1.DiffChangeType type = 2;
+}

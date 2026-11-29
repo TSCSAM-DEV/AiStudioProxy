@@ -1,0 +1,62 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fa="clr-namespace:FluentAvalonia.Styling;assembly=FluentAvalonia"
+             xmlns:conv="clr-namespace:AiStudioProxy.Converters"
+             x:Class="AiStudioProxy.App"
+             RequestedThemeVariant="Default">
+
+  <Application.Styles>
+    <fa:FluentAvaloniaTheme PreferSystemTheme="True" />
+  </Application.Styles>
+
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="AppBackgroundBrush" Color="#09090B" />
+          <SolidColorBrush x:Key="SurfaceBrush" Color="#111113" />
+          <SolidColorBrush x:Key="CardBackgroundBrush" Color="#17171A" />
+          <SolidColorBrush x:Key="CardHoverBrush" Color="#1D1D21" />
+          <SolidColorBrush x:Key="CardStrokeBrush" Color="#2A2A2F" />
+          <SolidColorBrush x:Key="FooterBackgroundBrush" Color="#0D0D10" />
+          <SolidColorBrush x:Key="FooterStrokeBrush" Color="#26262B" />
+          <SolidColorBrush x:Key="BodyTextBrush" Color="#E7E7EA" />
+          <SolidColorBrush x:Key="SubtleTextBrush" Color="#9A9AA2" />
+          <SolidColorBrush x:Key="MonoTextBrush" Color="#C9C9D1" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#4CC2FF" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#48C78E" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#F2B01E" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#F05C5C" />
+          <SolidColorBrush x:Key="IdleBrush" Color="#5A5A63" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F3F3F3" />
+          <SolidColorBrush x:Key="SurfaceBrush" Color="#FAFAFA" />
+          <SolidColorBrush x:Key="CardBackgroundBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="CardHoverBrush" Color="#F4F4F6" />
+          <SolidColorBrush x:Key="CardStrokeBrush" Color="#E1E1E5" />
+          <SolidColorBrush x:Key="FooterBackgroundBrush" Color="#EFEFF1" />
+          <SolidColorBrush x:Key="FooterStrokeBrush" Color="#DCDCE0" />
+          <SolidColorBrush x:Key="BodyTextBrush" Color="#1B1B1F" />
+          <SolidColorBrush x:Key="SubtleTextBrush" Color="#5F5F68" />
+          <SolidColorBrush x:Key="MonoTextBrush" Color="#2E2E36" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#0067C0" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#0F7B4F" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#9A6700" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#C42B1C" />
+          <SolidColorBrush x:Key="IdleBrush" Color="#8A8A93" />
+        </ResourceDictionary>
+
+      </ResourceDictionary.ThemeDictionaries>
+
+      <FontFamily x:Key="MonoFont">Consolas, Menlo, DejaVu Sans Mono, monospace</FontFamily>
+
+      <conv:BoolToBrushConverter x:Key="BoolToBrushConverter" />
+      <conv:StatusToBrushConverter x:Key="StatusToBrushConverter" />
+      <conv:KeyToBrushConverter x:Key="KeyToBrushConverter" />
+      <conv:InverseBoolConverter x:Key="InverseBoolConverter" />
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>
