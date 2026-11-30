@@ -946,9 +946,12 @@ public static class GeminiConvert
                     foreach (var call in ToolCalls(parts))
                     {
                         _sawToolCall = true;
-                        if (call is JsonObject cco) cco["index"] = _toolIndex;
+                        // ToolCalls() attached each call to its own array; a JsonNode can only
+                        // have one parent, so the chunk array needs a fresh copy.
+                        var callClone = call is JsonObject cco ? (JsonObject)cco.DeepClone() : new JsonObject();
+                        callClone["index"] = _toolIndex;
                         _toolIndex++;
-                        chunks.Add(Chunk(new JsonObject { ["tool_calls"] = new JsonArray(call) }));
+                        chunks.Add(Chunk(new JsonObject { ["tool_calls"] = new JsonArray(callClone) }));
                     }
 
                     var reason = co["finishReason"]?.GetValue<string>();
