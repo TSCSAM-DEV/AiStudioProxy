@@ -38,6 +38,11 @@ public sealed class ProxyServerService : IDisposable
     private readonly AicodeBackend _backend;
     private readonly ConcurrentQueue<ProxyLogEntry> _logs = new();
 
+    // Fetches remote media referenced by image_url/file_url parts. Recreated when the
+    // upstream proxy setting changes so requests follow the same egress as the gRPC channel.
+    private HttpClient? _mediaClient;
+    private string? _mediaClientProxy;
+
     private IHost? _app;
     private CancellationTokenSource? _lifetime;
 
@@ -57,6 +62,31 @@ public sealed class ProxyServerService : IDisposable
         _settings = settings;
         _accounts = accounts;
         _backend = new AicodeBackend(accounts, settings);
+    }
+
+    private HttpClient? MediaClient
+    {
+        get
+        {
+            if (!_settings.Settings.FetchRemoteMedia) return null;
+            var proxy = _settings.Settings.UpstreamProxy;
+            if (_mediaClient is not null && string.Equals(_mediaClientProxy, proxy, StringComparison.Ordinal))
+                return _mediaClient;
+
+            _mediaClient?.Dispose();
+            var handler = new SocketsHttpHandler
+            {
+                AllowAutoRedirect = true,
+                MaxAutomaticRedirections = 4,
+                MaxResponseHeadersLength = 64,
+                ConnectTimeout = TimeSpan.FromSeconds(30)
+            };
+            if (!string.IsNullOrWhiteSpace(proxy) && proxy.Split("://", 2)[0].ToLowerInvariant() is "http" or "https")
+                handler.Proxy = new System.Net.WebProxy(proxy);
+            _mediaClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+            _mediaClientProxy = proxy;
+            return _mediaClient;
+        }
     }
 
     public event Action<ProxyLogEntry>? LogEntryAdded;
@@ -496,7 +526,8 @@ public sealed class ProxyServerService : IDisposable
         JsonObject body;
         try
         {
-            body = GeminiConvert.BuildGeminiBody(payload);
+            body = await GeminiConvert.BuildGeminiBodyAsync(
+                payload, _settings.Settings.RawToolSchemas, MediaClient, context.RequestAborted);
         }
         catch (ProxyException ex)
         {
@@ -716,6 +747,7 @@ public sealed class ProxyServerService : IDisposable
     {
         try { _app?.Dispose(); } catch { }
         _lifetime?.Dispose();
+        _mediaClient?.Dispose();
         _backend.Dispose();
     }
 

@@ -57,11 +57,37 @@ and use the token shown in the app footer as the API key. That is the whole setu
 - **OpenAI-compatible** `/v1/chat/completions`, streaming and non-streaming, plus `/v1/models`.
 - **Server-sent events** with a 15-second keepalive comment, so long generations survive proxies
   and clients that would otherwise time out.
-- **Tool calling** with `thoughtSignature` preservation — the signature cache (6 h TTL,
-  1024 entries) is replayed on the next turn, which is what makes multi-step function calling
-  actually work against this backend.
-- **Reasoning tokens** surfaced as `usage.completion_tokens_details.reasoning_tokens`.
+- **Tool calling** with `thoughtSignature` preservation — the signature cache (24 h TTL,
+  4096 entries, persisted to disk) is replayed on the next turn, which is what makes multi-step
+  function calling actually work against this backend. Calls without upstream ids get a
+  deterministic id derived from the call payload, so their signatures survive restarts too.
+- **Reasoning tokens** surfaced as `usage.completion_tokens_details.reasoning_tokens`, and
+  thinking text streamed as DeepSeek-style `reasoning_content` deltas (OpenAI clients ignore
+  the extra field; agent clients render it).
 - **Legacy model aliases** so older client configurations keep working unchanged.
+
+### Multimodal (v0.2.0)
+
+- **Images** via base64 data URLs of any MIME type (`image/png`, `image/webp`, `image/gif`, …).
+- **Remote http(s) image URLs** are downloaded and inlined automatically (20 MB practical cap,
+  30 s timeout, follows the configured upstream proxy). Disable with `FetchRemoteMedia: false`.
+- **Audio** via OpenAI `input_audio` parts (`wav`, `mp3`, `ogg`, …) → inline audio blobs.
+- **Files/documents** via `file`/`input_file` parts with base64 `file_data` — PDF, text, CSV,
+  JSON, video containers (mp4/webm), anything the backend accepts. `file_id` is rejected with a
+  clear 400 (there is no Files API behind this proxy); http(s) file URLs are fetched instead.
+- **Unknown part types are rejected with a 400** naming the type — nothing is silently dropped.
+
+### Tools and MCP (v0.2.0)
+
+- **Raw JSON Schema passthrough**: tool parameter schemas go upstream verbatim through the
+  `parameters_json_schema` field, so `$defs`, `$ref`, `oneOf`/`anyOf`, recursive structures and
+  MCP-scale tool lists arrive exactly as the client wrote them — no inlining blow-up, which is
+  a large token saving on every turn. Set `RawToolSchemas: false` for the legacy cleaned-schema
+  path.
+- **Tool names sanitized**: names outside Google's charset (spaces, `!`, unicode — common in
+  MCP server tools) are mapped to safe forms and restored on the way back, so tool calls return
+  with the client's original names.
+- `tool_choice` omitted → no `toolConfig` sent (the proto default already means AUTO).
 
 ### Accounts and quota
 

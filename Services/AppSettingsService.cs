@@ -148,6 +148,16 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; }
     public bool StartOnLaunch { get; set; } = true;
 
+    // Tool parameter schemas go upstream verbatim via parameters_json_schema (google.protobuf.Value)
+    // instead of being re-encoded into the restricted Schema message — keeps $defs/$ref/oneOf
+    // intact and avoids duplicating shared definitions at every reference site. Set false only
+    // if the backend starts rejecting the raw form.
+    public bool RawToolSchemas { get; set; } = true;
+
+    // Remote http(s) media URLs referenced by image_url/input_image parts are downloaded and
+    // inlined as base64. Disable to have them rejected with a 400 like before.
+    public bool FetchRemoteMedia { get; set; } = true;
+
     public string Theme { get; set; } = "System";
     public string RotationStrategy { get; set; } = "RoundRobin";
 

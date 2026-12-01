@@ -26,7 +26,12 @@ public static class GeminiConvert
 
     // ------------------------------------------------------------------ parts
 
-    private static List<JsonObject> PartsFromContent(JsonNode? content)
+    // Shared client for remote media downloads. Configured per request by ProxyServerService
+    // (proxy + timeout), sized well above any practical inline payload.
+    private static readonly SemaphoreSlim MediaFetchGate = new(4, 4);
+
+    public static async Task<List<JsonObject>> PartsFromContentAsync(
+        JsonNode? content, HttpClient? mediaClient, CancellationToken ct = default)
     {
         var parts = new List<JsonObject>();
         if (content is null) return parts;
@@ -41,6 +46,8 @@ public static class GeminiConvert
 
         foreach (var item in array)
         {
+            ct.ThrowIfCancellationRequested();
+
             if (item is JsonValue sv && sv.TryGetValue<string>(out var s))
             {
                 if (!string.IsNullOrEmpty(s)) parts.Add(new JsonObject { ["text"] = s });
@@ -62,28 +69,152 @@ public static class GeminiConvert
                 if (image is JsonObject io) url = io["url"]?.GetValue<string>();
                 else if (image is JsonValue iv) url = iv.GetValue<string>();
 
-                if (string.IsNullOrEmpty(url)) continue;
-                if (!url.StartsWith("data:", StringComparison.Ordinal) || !url.Contains(";base64,", StringComparison.Ordinal))
-                    throw new ProxyException(400,
-                        "Only base64 data URLs are supported for images. Remote image URLs are not fetched by this proxy.");
+                if (string.IsNullOrEmpty(url))
+                    throw new ProxyException(400, "image_url.url is required.");
 
-                var commaIndex = url.IndexOf(',');
-                var header = url[..commaIndex];
-                var data = url[(commaIndex + 1)..];
-                var mime = header.Length > 5 ? header[5..].Split(';')[0] : "image/png";
-                if (string.IsNullOrEmpty(mime)) mime = "image/png";
+                parts.Add(await InlineFromUrlAsync(url, mediaClient, "image_url", ct));
+            }
+            else if (kind is "input_audio" && obj["input_audio"] is JsonObject audio)
+            {
+                var data = audio["data"]?.GetValue<string>();
+                var format = audio["format"]?.GetValue<string>() ?? "wav";
+                if (string.IsNullOrEmpty(data))
+                    throw new ProxyException(400, "input_audio.data (base64) is required.");
+                parts.Add(InlinePart("audio/" + format.Trim().ToLowerInvariant(), data));
+            }
+            else if (kind is "file" or "input_file")
+            {
+                var file = obj["file"] as JsonObject ?? obj;
+                var data = file["file_data"]?.GetValue<string>()
+                           ?? file["data"]?.GetValue<string>();
+                var filename = file["filename"]?.GetValue<string>();
+                var mime = file["mime_type"]?.GetValue<string>()
+                           ?? GuessMimeFromFilename(filename)
+                           ?? GuessMimeFromDataUrl(data);
 
-                parts.Add(new JsonObject
+                if (string.IsNullOrEmpty(data))
                 {
-                    ["inlineData"] = new JsonObject { ["mimeType"] = mime, ["data"] = data }
-                });
+                    if (file["file_id"] is not null)
+                        throw new ProxyException(400,
+                            "file_id is not supported by this proxy; send file_data (base64) or a data URL instead.");
+                    if (file["file_url"]?.GetValue<string>() is { Length: > 0 } fileUrl)
+                    {
+                        parts.Add(await InlineFromUrlAsync(fileUrl, mediaClient, "file.file_url", ct));
+                        continue;
+                    }
+                    throw new ProxyException(400,
+                        "file part needs file_data (base64) or file_url (http/https).");
+                }
+
+                parts.Add(InlinePart(mime ?? "application/octet-stream", data));
+            }
+            else if (kind is not null)
+            {
+                throw new ProxyException(400,
+                    $"Unsupported content part type: '{kind}'. Supported: text, image_url, input_image, input_audio, file, input_file.");
             }
         }
         return parts;
     }
 
-    private static string TextFromContent(JsonNode? content) =>
-        string.Concat(PartsFromContent(content).Select(p => p["text"]?.GetValue<string>() ?? string.Empty));
+    private static JsonObject InlinePart(string mime, string base64) => new()
+    {
+        ["inlineData"] = new JsonObject { ["mimeType"] = mime, ["data"] = base64 }
+    };
+
+    private static async Task<JsonObject> InlineFromUrlAsync(
+        string url, HttpClient? mediaClient, string field, CancellationToken ct)
+    {
+        if (url.StartsWith("data:", StringComparison.Ordinal))
+        {
+            var commaIndex = url.IndexOf(',');
+            if (commaIndex < 0 || !url.Contains(";base64,", StringComparison.Ordinal) &&
+                !url.Contains(":base64,", StringComparison.Ordinal))
+                throw new ProxyException(400, $"{field}: malformed data URL.");
+            var header = url[..commaIndex];
+            var data = url[(commaIndex + 1)..];
+            var mime = header.Length > 5 ? header[5..].Split(';')[0] : string.Empty;
+            if (string.IsNullOrEmpty(mime)) mime = "application/octet-stream";
+            return InlinePart(mime, data);
+        }
+
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            throw new ProxyException(400,
+                $"{field}: only data URLs and http(s) URLs are supported (got '{url[..Math.Min(url.Length, 60)]}').");
+
+        if (mediaClient is null)
+            throw new ProxyException(400,
+                $"{field}: remote media fetching is disabled (FetchRemoteMedia=false). Send a base64 data URL instead.");
+
+        try
+        {
+            await MediaFetchGate.WaitAsync(ct);
+            using var response = await mediaClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            response.EnsureSuccessStatusCode();
+            var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+            var mime = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+            return InlinePart(mime, Convert.ToBase64String(bytes));
+        }
+        catch (ProxyException) { throw; }
+        catch (HttpRequestException ex)
+        {
+            throw new ProxyException(400, $"{field}: could not fetch '{url[..Math.Min(url.Length, 60)]}': {ex.Message}");
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ProxyException(400, $"{field}: timed out fetching '{url[..Math.Min(url.Length, 60)]}'.");
+        }
+        finally
+        {
+            MediaFetchGate.Release();
+        }
+    }
+
+    private static string? GuessMimeFromFilename(string? filename)
+    {
+        if (string.IsNullOrEmpty(filename)) return null;
+        var ext = filename.Contains('.') ? filename[(filename.LastIndexOf('.') + 1)..].ToLowerInvariant() : "";
+        return ext switch
+        {
+            "pdf" => "application/pdf",
+            "png" => "image/png",
+            "jpg" or "jpeg" => "image/jpeg",
+            "webp" => "image/webp",
+            "gif" => "image/gif",
+            "mp3" => "audio/mpeg",
+            "wav" => "audio/wav",
+            "ogg" => "audio/ogg",
+            "mp4" => "video/mp4",
+            "webm" => "video/webm",
+            "txt" => "text/plain",
+            "md" => "text/markdown",
+            "csv" => "text/csv",
+            "json" => "application/json",
+            _ => null
+        };
+    }
+
+    private static string? GuessMimeFromDataUrl(string? data)
+    {
+        if (string.IsNullOrEmpty(data) || !data.StartsWith("data:", StringComparison.Ordinal)) return null;
+        var end = data.IndexOf(';');
+        return end > 5 ? data[5..end] : null;
+    }
+
+    private static string TextFromContent(JsonNode? content)
+    {
+        var sb = new StringBuilder();
+        if (content is JsonValue value && value.TryGetValue<string>(out var single)) return single;
+        if (content is not JsonArray array) return string.Empty;
+        foreach (var item in array)
+        {
+            if (item is JsonValue v && v.TryGetValue<string>(out var s)) sb.Append(s);
+            else if (item is JsonObject o && o["type"] is not null &&
+                     o["text"] is JsonValue tv && tv.TryGetValue<string>(out var t)) sb.Append(t);
+        }
+        return sb.ToString();
+    }
 
     private static void MergeContent(List<JsonObject> contents, string role, List<JsonObject> parts)
     {
@@ -157,7 +288,8 @@ public static class GeminiConvert
 
     // --------------------------------------------------------------- messages
 
-    public static (List<JsonObject> Contents, JsonObject? System) ConvertMessages(JsonArray messages)
+    public static async Task<(List<JsonObject> Contents, JsonObject? System)> ConvertMessagesAsync(
+        JsonArray messages, HttpClient? mediaClient, CancellationToken ct = default)
     {
         if (messages.Count == 0)
             throw new ProxyException(400, "messages must be a non-empty array.");
@@ -178,16 +310,16 @@ public static class GeminiConvert
             {
                 case "system":
                 case "developer":
-                    systemParts.AddRange(PartsFromContent(content));
+                    systemParts.AddRange(await PartsFromContentAsync(content, mediaClient, ct));
                     continue;
 
                 case "user":
-                    MergeContent(contents, "user", PartsFromContent(content));
+                    MergeContent(contents, "user", await PartsFromContentAsync(content, mediaClient, ct));
                     continue;
 
                 case "assistant":
                 {
-                    var parts = PartsFromContent(content);
+                    var parts = await PartsFromContentAsync(content, mediaClient, ct);
                     if (message["tool_calls"] is JsonArray calls)
                     {
                         foreach (var call in calls)
@@ -253,6 +385,10 @@ public static class GeminiConvert
         }
         return (contents, system);
     }
+
+    // Synchronous alias for callers that only handle text (no media fetch needed).
+    public static (List<JsonObject> Contents, JsonObject? System) ConvertMessages(JsonArray messages) =>
+        ConvertMessagesAsync(messages, null, CancellationToken.None).GetAwaiter().GetResult();
 
     // ----------------------------------------------------------------- schema
 
@@ -565,7 +701,7 @@ public static class GeminiConvert
         return cleaned;
     }
 
-    public static JsonArray? ConvertTools(JsonNode? tools)
+    public static JsonArray? ConvertTools(JsonNode? tools, bool rawSchemas = true)
     {
         if (tools is not JsonArray array || array.Count == 0) return null;
 
@@ -583,17 +719,61 @@ public static class GeminiConvert
             var parameters = function?["parameters"] as JsonObject
                              ?? new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() };
 
-            declarations.Add(new JsonObject
+            // Two schema paths:
+            // - raw (default): the client's JSON Schema goes upstream verbatim via the
+            //   FunctionDeclaration.parameters_json_schema field (google.protobuf.Value), so
+            //   $defs/$ref/oneOf survive 1:1. This is what keeps MCP-scale tool lists compact.
+            // - cleaned (legacy): the restricted Schema message path via CleanSchema, kept as a
+            //   fallback behind the RawToolSchemas setting.
+            var declaration = new JsonObject { ["name"] = SafeToolName(name) };
+            var description = function?["description"]?.GetValue<string>();
+            if (!string.IsNullOrEmpty(description)) declaration["description"] = description;
+
+            if (rawSchemas)
             {
-                ["name"] = name,
-                ["description"] = function?["description"]?.GetValue<string>() ?? string.Empty,
-                ["parameters"] = CleanSchema(parameters)
-            });
+                declaration["parametersJsonSchema"] = parameters.DeepClone();
+            }
+            else
+            {
+                declaration["parameters"] = CleanSchema(parameters);
+            }
+
+            declarations.Add(declaration);
         }
 
         if (declarations.Count == 0) return null;
         return new JsonArray(new JsonObject { ["functionDeclarations"] = declarations });
     }
+
+    // Google rejects function names outside [a-zA-Z0-9_.-]; the OpenAI protocol is looser.
+    // The sanitizer maps offending names to a safe form and remembers the reverse mapping so
+    // tool calls coming back can be translated to the original name the client expects.
+    private static readonly Dictionary<string, string> ToolNameRestore = new(StringComparer.Ordinal);
+
+    private static string SafeToolName(string name)
+    {
+        if (name.Length <= 64 && System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-zA-Z0-9_.-]+$"))
+            return name;
+
+        var chars = name.Select(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-'
+            ? c : '_').ToArray();
+        var safe = new string(chars);
+        if (safe.Length > 64) safe = safe[..64];
+        // Collisions between different originals mapping to the same safe form are resolved by
+        // appending a short hash suffix.
+        if (ToolNameRestore.TryGetValue(safe, out var taken) && taken != name)
+        {
+            var suffix = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(name)))[..6].ToLowerInvariant();
+            safe = (safe[..Math.Min(safe.Length, 57)]) + "_" + suffix;
+        }
+        ToolNameRestore[safe] = name;
+        return safe;
+    }
+
+    public static string RestoreToolName(string name) =>
+        ToolNameRestore.TryGetValue(name, out var original) ? original : name;
 
     public static JsonObject? ConvertToolChoice(JsonNode? toolChoice, bool hasTools)
     {
@@ -632,10 +812,12 @@ public static class GeminiConvert
 
     // ------------------------------------------------------------------- body
 
-    public static JsonObject BuildGeminiBody(JsonObject data)
+    public static async Task<JsonObject> BuildGeminiBodyAsync(
+        JsonObject data, bool rawSchemas = true, HttpClient? mediaClient = null,
+        CancellationToken ct = default)
     {
         var messages = data["messages"] as JsonArray ?? new JsonArray();
-        var (contents, system) = ConvertMessages(messages);
+        var (contents, system) = await ConvertMessagesAsync(messages, mediaClient, ct);
 
         var generation = new JsonObject();
 
@@ -701,13 +883,17 @@ public static class GeminiConvert
                 generation[key] = value?.DeepClone();
         }
 
-        var tools = ConvertTools(data["tools"]);
+        var tools = ConvertTools(data["tools"], rawSchemas);
         if (extra["tools"] is JsonArray extraTools)
         {
             tools ??= new JsonArray();
             foreach (var tool in extraTools) tools.Add(tool?.DeepClone());
         }
-        var toolConfig = ConvertToolChoice(data["tool_choice"], tools is not null && tools.Count > 0);
+        // An unset tool_choice means the model decides; the proto's UNSPECIFIED mode already
+        // behaves that way, so the explicit AUTO object is only needed for real constraints.
+        var toolConfig = data["tool_choice"] is null
+            ? null
+            : ConvertToolChoice(data["tool_choice"], tools is not null && tools.Count > 0);
 
         var body = new JsonObject();
         foreach (var (key, value) in extra)
@@ -727,6 +913,10 @@ public static class GeminiConvert
 
         return body;
     }
+
+    // Synchronous text-only variant kept for tests and the /chat convenience path.
+    public static JsonObject BuildGeminiBody(JsonObject data, bool rawSchemas = true) =>
+        BuildGeminiBodyAsync(data, rawSchemas).GetAwaiter().GetResult();
 
     // --------------------------------------------------------------- response
 
@@ -779,7 +969,9 @@ public static class GeminiConvert
                 ["type"] = "function",
                 ["function"] = new JsonObject
                 {
-                    ["name"] = name,
+                    // Names were sanitized before going upstream (SafeToolName); restore the
+                    // client's original spelling here.
+                    ["name"] = RestoreToolName(name),
                     ["arguments"] = args.ToJsonString()
                 }
             });
@@ -893,7 +1085,7 @@ public static class GeminiConvert
             _includeUsage = includeUsage;
         }
 
-        private JsonObject Chunk(JsonObject delta, string? finishReason = null)
+        private JsonObject Chunk(JsonObject delta, string? finishReason = null, int choiceIndex = 0)
         {
             return new JsonObject
             {
@@ -903,7 +1095,7 @@ public static class GeminiConvert
                 ["model"] = _model,
                 ["choices"] = new JsonArray(new JsonObject
                 {
-                    ["index"] = 0,
+                    ["index"] = choiceIndex,
                     ["delta"] = delta,
                     ["finish_reason"] = finishReason
                 })
@@ -933,15 +1125,28 @@ public static class GeminiConvert
                 foreach (var candidate in candidates)
                 {
                     if (candidate is not JsonObject co) continue;
+                    // Honour the candidate's own index so streaming with n>1 keeps choices apart
+                    // instead of collapsing everything into choice 0.
+                    var choiceIndex = co["index"] is JsonValue iv && iv.TryGetValue<int>(out var ci) ? ci : 0;
                     var parts = (co["content"] as JsonObject)?["parts"] as JsonArray ?? new JsonArray();
+
+                    var reasoning = string.Concat(parts
+                        .OfType<JsonObject>()
+                        .Where(p => p["thought"] is JsonValue th && th.TryGetValue<bool>(out var isThought) && isThought)
+                        .Select(p => p["text"]?.GetValue<string>() ?? string.Empty));
 
                     var text = string.Concat(parts
                         .OfType<JsonObject>()
                         .Where(p => p["thought"] is not JsonValue v || !v.TryGetValue<bool>(out var t) || !t)
                         .Select(p => p["text"]?.GetValue<string>() ?? string.Empty));
 
+                    // Reasoning deltas ride along as the DeepSeek-style extension field; OpenAI
+                    // clients ignore unknown delta fields, agent clients render them.
+                    if (reasoning.Length > 0)
+                        chunks.Add(Chunk(new JsonObject { ["reasoning_content"] = reasoning }, choiceIndex: choiceIndex));
+
                     if (text.Length > 0)
-                        chunks.Add(Chunk(new JsonObject { ["content"] = text }));
+                        chunks.Add(Chunk(new JsonObject { ["content"] = text }, choiceIndex: choiceIndex));
 
                     foreach (var call in ToolCalls(parts))
                     {
@@ -951,14 +1156,14 @@ public static class GeminiConvert
                         var callClone = call is JsonObject cco ? (JsonObject)cco.DeepClone() : new JsonObject();
                         callClone["index"] = _toolIndex;
                         _toolIndex++;
-                        chunks.Add(Chunk(new JsonObject { ["tool_calls"] = new JsonArray(callClone) }));
+                        chunks.Add(Chunk(new JsonObject { ["tool_calls"] = new JsonArray(callClone) }, choiceIndex: choiceIndex));
                     }
 
                     var reason = co["finishReason"]?.GetValue<string>();
                     if (!string.IsNullOrEmpty(reason) && !_sentFinish)
                     {
                         _sentFinish = true;
-                        chunks.Add(Chunk(new JsonObject(), MapFinishReason(reason, _sawToolCall)));
+                        chunks.Add(Chunk(new JsonObject(), MapFinishReason(reason, _sawToolCall), choiceIndex));
                     }
                 }
             }

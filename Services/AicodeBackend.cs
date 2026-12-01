@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json.Nodes;
@@ -73,7 +74,7 @@ public sealed class AicodeBackend : IDisposable
 
     private readonly AccountManagerService _accounts;
     private readonly AppSettingsService _settings;
-    private readonly SignatureCache _signatures = new();
+    private readonly SignatureCache _signatures;
     private GrpcChannel? _channel;
     private string? _channelProxy;
 
@@ -81,6 +82,8 @@ public sealed class AicodeBackend : IDisposable
     {
         _accounts = accounts;
         _settings = settings;
+        _signatures = new SignatureCache(
+            Path.Combine(settings.StateDir, "signatures.json"));
     }
 
     public sealed record ModelInfo(string Experience, string DisplayName, string Description);
@@ -199,9 +202,29 @@ public sealed class AicodeBackend : IDisposable
 
         payload["aicode"] = new JsonObject { ["experience"] = ExperienceOf(model) };
 
+        // Stable per-conversation session id: the backend can then reuse server-side session
+        // state (prompt prefix work) across the turns of one conversation, which is what the
+        // interactive plugin gets for free. Keyed on the durable parts of the prompt.
+        payload["sessionId"] = SessionIdOf(payload);
+
         var request = new GenerateContentRequest();
         ProtobufJson.Fill(request, payload);
         return request;
+    }
+
+    private static string SessionIdOf(JsonObject payload)
+    {
+        var builder = new System.Text.StringBuilder();
+        if (payload["systemInstruction"] is JsonObject si)
+            builder.Append(si["parts"]?.ToJsonString() ?? string.Empty);
+        if (payload["contents"] is JsonArray contents && contents.Count > 0 &&
+            contents[0] is JsonObject first && first["parts"] is JsonArray parts && parts.Count > 0 &&
+            parts[0] is { })
+            builder.Append(parts[0]!.ToJsonString());
+
+        var hash = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(builder.ToString()));
+        return "sess-" + Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
     }
 
     private async Task<CallContext> PrepareAsync(CancellationToken ct)
@@ -648,18 +671,41 @@ public sealed class AicodeBackend : IDisposable
 
     // ---------------------------------------------------------- signature cache
 
+    /// <summary>
+    /// thoughtSignature round-trip. Gemini 3 backends attach these blobs to model parts;
+    /// replaying them on the next turn lets the model skip re-planning, which is a large
+    /// thinking-token saving over multi-turn conversations.
+    ///
+    /// Keys:
+    /// - functionCall parts: the upstream call id when present, otherwise a deterministic
+    ///   id derived from sha256(name + args) so a cache hit survives even when the backend
+    ///   omits ids (previously those calls were lost and re-thought every turn).
+    /// - text parts: sha256 of the text itself, so a repeated assistant text part replays
+    ///   its signature.
+    ///
+    /// Persisted under StateDir/signatures.json (24 h TTL, 4096 entries) so a proxy restart
+    /// no longer drops every signature mid-session.
+    /// </summary>
     private sealed class SignatureCache
     {
-        private const double TtlSeconds = 6 * 60 * 60;
-        private const int Limit = 1024;
+        private const double TtlSeconds = 24 * 60 * 60;
+        private const int Limit = 4096;
 
+        private readonly string? _persistPath;
         private readonly Dictionary<string, (DateTimeOffset Created, string Signature)> _items =
             new(StringComparer.Ordinal);
+
+        public SignatureCache(string? persistPath = null)
+        {
+            _persistPath = persistPath;
+            Load();
+        }
 
         public void Remember(JsonObject data)
         {
             if (data["candidates"] is not JsonArray candidates) return;
 
+            var changed = false;
             foreach (var candidate in candidates)
             {
                 if ((candidate as JsonObject)?["content"] is not JsonObject content) continue;
@@ -668,21 +714,34 @@ public sealed class AicodeBackend : IDisposable
                 foreach (var part in parts)
                 {
                     if (part is not JsonObject po) continue;
-                    if (po["functionCall"] is not JsonObject call) continue;
                     if (po["thoughtSignature"]?.GetValue<string>() is not { Length: > 0 } signature) continue;
-                    if (call["id"]?.GetValue<string>() is not { Length: > 0 } callId) continue;
 
-                    _items[callId] = (DateTimeOffset.UtcNow, signature);
+                    if (po["functionCall"] is JsonObject call)
+                    {
+                        var callId = call["id"]?.GetValue<string>();
+                        if (string.IsNullOrEmpty(callId))
+                        {
+                            // Deterministic fallback id; Apply() derives the same key.
+                            callId = DeterministicCallId(call);
+                        }
+                        if (_items.TryAdd(callId, (DateTimeOffset.UtcNow, signature))) changed = true;
+                    }
+                    else if (po["text"]?.GetValue<string>() is { Length: > 0 } text)
+                    {
+                        var textKey = HashKey("text:" + text);
+                        if (_items.TryAdd(textKey, (DateTimeOffset.UtcNow, signature))) changed = true;
+                    }
                 }
             }
 
-            Trim();
+            if (changed) { Trim(); Save(); }
         }
 
         public void Apply(JsonObject body)
         {
             if (body["contents"] is not JsonArray contents) return;
 
+            var changed = false;
             foreach (var content in contents)
             {
                 if ((content as JsonObject)?["parts"] is not JsonArray parts) continue;
@@ -690,22 +749,49 @@ public sealed class AicodeBackend : IDisposable
                 foreach (var part in parts)
                 {
                     if (part is not JsonObject po) continue;
-                    if (po["functionCall"] is not JsonObject call) continue;
                     if (po["thoughtSignature"] is not null) continue;
 
-                    var callId = call["id"]?.GetValue<string>();
-                    if (string.IsNullOrEmpty(callId)) continue;
-                    if (!_items.TryGetValue(callId, out var entry)) continue;
+                    string? key = null;
+                    if (po["functionCall"] is JsonObject call)
+                    {
+                        key = call["id"]?.GetValue<string>();
+                        if (string.IsNullOrEmpty(key)) key = DeterministicCallId(call);
+                    }
+                    else if (po["text"]?.GetValue<string>() is { Length: > 0 } text)
+                    {
+                        key = HashKey("text:" + text);
+                    }
+
+                    if (key is null || !_items.TryGetValue(key, out var entry)) continue;
 
                     if (DateTimeOffset.UtcNow - entry.Created > TimeSpan.FromSeconds(TtlSeconds))
                     {
-                        _items.Remove(callId);
+                        _items.Remove(key);
+                        changed = true;
                         continue;
                     }
 
                     po["thoughtSignature"] = entry.Signature;
                 }
             }
+
+            if (changed) Save();
+        }
+
+        // Must match what the backend itself uses when it echoes calls with ids; for id-less
+        // calls both sides derive from name+args, which are stable across turns.
+        private static string DeterministicCallId(JsonObject call)
+        {
+            var raw = (call["name"]?.GetValue<string>() ?? string.Empty) + "\u001f" +
+                      (call["args"]?.ToJsonString() ?? string.Empty);
+            return "auto-" + HashKey(raw);
+        }
+
+        private static string HashKey(string raw)
+        {
+            var hash = System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(raw));
+            return Convert.ToHexString(hash)[..32].ToLowerInvariant();
         }
 
         private void Trim()
@@ -722,6 +808,53 @@ public sealed class AicodeBackend : IDisposable
                          .Select(kv => kv.Key)
                          .ToList())
                 _items.Remove(key);
+        }
+
+        private void Load()
+        {
+            try
+            {
+                if (_persistPath is null || !File.Exists(_persistPath)) return;
+                var json = JsonNode.Parse(File.ReadAllText(_persistPath, System.Text.Encoding.UTF8));
+                if (json is not JsonObject obj) return;
+                foreach (var (key, value) in obj)
+                {
+                    if (value is not JsonArray entry || entry.Count < 2) continue;
+                    if (entry[0] is not JsonValue createdValue ||
+                        !createdValue.TryGetValue<long>(out var created)) continue;
+                    if (entry[1] is not JsonValue sigValue ||
+                        !sigValue.TryGetValue<string>(out var signature)) continue;
+                    _items[key] = (DateTimeOffset.FromUnixTimeSeconds(created), signature);
+                }
+            }
+            catch
+            {
+                // A corrupt cache is worthless; start clean rather than blocking startup.
+            }
+        }
+
+        private void Save()
+        {
+            try
+            {
+                if (_persistPath is null) return;
+                var obj = new JsonObject();
+                foreach (var (key, entry) in _items.Take(Limit))
+                {
+                    obj[key] = new JsonArray(
+                        entry.Created.ToUnixTimeSeconds(),
+                        entry.Signature);
+                }
+                var dir = Path.GetDirectoryName(_persistPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                var temp = _persistPath + ".tmp";
+                File.WriteAllText(temp, obj.ToJsonString(), System.Text.Encoding.UTF8);
+                File.Move(temp, _persistPath, overwrite: true);
+            }
+            catch
+            {
+                // Persistence is best-effort; the in-memory cache keeps working.
+            }
         }
     }
 }
