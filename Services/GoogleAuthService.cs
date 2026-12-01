@@ -82,12 +82,12 @@ public sealed class GoogleAuthService : IDisposable
         HttpListenerContext context;
         try
         {
-            context = await listener.GetContextAsync().WaitAsync(TimeSpan.FromMinutes(5), ct);
+            context = await listener.GetContextAsync().WaitAsync(TimeSpan.FromMinutes(2), ct);
         }
         catch (TimeoutException)
         {
             throw new InvalidOperationException(
-                "Sign-in timed out after five minutes. Start again and complete the Google consent screen.");
+                "Sign-in timed out after two minutes. Press Add account again and complete the Google consent screen (or Cancel from the app).");
         }
 
         var query = ParseQuery(context.Request.Url?.Query);

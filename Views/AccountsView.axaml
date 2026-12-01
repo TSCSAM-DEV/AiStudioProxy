@@ -34,7 +34,8 @@
                 Command="{Binding RefreshQuotaCommand}"
                 IsEnabled="{Binding IsRefreshingQuota, Converter={StaticResource InverseBoolConverter}}" />
         <Button Content="Add account" Classes="accent"
-                Command="{Binding AddAccountCommand}" />
+                Command="{Binding AddAccountCommand}"
+                IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
       </StackPanel>
     </Grid>
 
@@ -47,6 +48,8 @@
         <ProgressBar IsIndeterminate="True" Width="90" VerticalAlignment="Center" />
         <TextBlock Text="{Binding BusyText}" VerticalAlignment="Center"
                    Foreground="{DynamicResource BodyTextBrush}" FontSize="12" />
+        <Button Content="Cancel" Command="{Binding CancelSignInCommand}"
+                VerticalAlignment="Center" Margin="8,0,0,0" />
       </StackPanel>
     </Border>
 
@@ -67,6 +70,7 @@
                    Text="Add the Google account that owns your Android Studio quota. The app opens a browser, you approve access once, and the refresh token is stored under your user profile." />
         <Button Content="Add Google account" Classes="accent"
                 Command="{Binding AddAccountCommand}"
+                IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                 HorizontalAlignment="Center" Margin="0,8,0,0" />
       </StackPanel>
     </Border>

@@ -30,6 +30,9 @@ public sealed partial class AccountsViewModel : ObservableObject
     [ObservableProperty] private string _busyText = string.Empty;
     [ObservableProperty] private bool _isRefreshingQuota;
 
+    // Cancellation for the interactive sign-in flow; the busy strip's Cancel button triggers it.
+    private CancellationTokenSource? _signInCts;
+
     public AccountsViewModel(AccountManagerService accounts, GoogleAuthService auth,
         ProxyServerService proxy, NotificationService notifications)
     {
@@ -83,10 +86,11 @@ public sealed partial class AccountsViewModel : ObservableObject
 
         IsBusy = true;
         BusyText = "Opening Google sign-in...";
+        _signInCts = new CancellationTokenSource();
 
         try
         {
-            var account = await _auth.SignInAsync(text => BusyText = text);
+            var account = await _auth.SignInAsync(text => BusyText = text, _signInCts.Token);
             _accounts.AddAccount(account);
             _notifications.Success("Account added", account.Label + " is ready to serve requests.");
             await RefreshQuotaAsync();
@@ -101,9 +105,19 @@ public sealed partial class AccountsViewModel : ObservableObject
         }
         finally
         {
+            _signInCts?.Dispose();
+            _signInCts = null;
             BusyText = string.Empty;
             IsBusy = false;
         }
+    }
+
+    [RelayCommand]
+    private void CancelSignIn()
+    {
+        // Aborts the loopback wait in SignInAsync; the listener closes via its using scope and
+        // AddAccountAsync reports the cancellation through the notification path.
+        _signInCts?.Cancel();
     }
 
     [RelayCommand]

@@ -369,8 +369,9 @@ browser opens. Credentials are written atomically, and the access token refreshe
 When Google reports exhaustion:
 
 - `RESOURCE_EXHAUSTED` / HTTP 429 always rotates.
-- HTTP 403 rotates only when the failure is quota-related; a genuine permission error is surfaced
-  rather than silently retried elsewhere.
+- Any HTTP 401/403 rotates too — including the `PERMISSION_DENIED` "Verify your account to
+  continue" gate Google puts on some accounts. If every account fails the same way, the client
+  gets the real upstream error (401/403 with its message) rather than a generic quota 429.
 - The cooldown honours the `retry-after` trailer when present but is always clamped to
   `AccountCooldownSeconds` at minimum and 3600 s at maximum.
 

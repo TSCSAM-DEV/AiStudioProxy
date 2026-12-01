@@ -57,6 +57,29 @@
     <!-- ============================ body ============================ -->
     <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
 
+      <!-- notice bar: NotificationService output lands here. Built from stock Avalonia controls
+           rather than FluentAvalonia's InfoBar, whose localization service constructs a named
+           CultureInfo("en-US") and crashes under InvariantGlobalization. OnNoticeRaised in the
+           code-behind drives it via the ShellNotice* names. -->
+      <Border x:Name="ShellNotice" Grid.Column="0" Grid.ColumnSpan="2" ZIndex="100"
+              VerticalAlignment="Top" HorizontalAlignment="Stretch" Margin="12,8,12,0"
+              CornerRadius="8" Padding="14,10" IsVisible="False"
+              Background="{DynamicResource CardBackgroundBrush}"
+              BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Border x:Name="ShellNoticeDot" Grid.Column="0" Width="10" Height="10"
+                  CornerRadius="5" VerticalAlignment="Center" Margin="0,0,10,0" />
+          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+            <TextBlock x:Name="ShellNoticeTitle" FontSize="13" FontWeight="SemiBold"
+                       Foreground="{DynamicResource BodyTextBrush}" />
+            <TextBlock x:Name="ShellNoticeMessage" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource SubtleTextBrush}" />
+          </StackPanel>
+          <Button Grid.Column="2" Content="Close" VerticalAlignment="Center"
+                  Click="ShellNoticeClose_OnClick" />
+        </Grid>
+      </Border>
+
       <!-- navigation rail -->
       <Border Grid.Column="0" Width="228" Margin="12,0,0,0"
               Background="{DynamicResource SurfaceBrush}"

@@ -21,7 +21,6 @@ public partial class MainWindow : AppWindow
 {
     private TrayIcon? _tray;
     private MainViewModel? _viewModel;
-    private InfoBar? _infoBar;
     private bool _allowClose;
     private RegisteredWaitHandle? _activateWait;
 
@@ -195,20 +194,50 @@ public partial class MainWindow : AppWindow
 
     private void OnNoticeRaised(Notice notice) => Dispatcher.UIThread.Post(() =>
     {
-        _infoBar ??= this.FindControl<InfoBar>("ShellNotice");
-        if (_infoBar is null) return;
+        // The notice strip is built from stock controls (see MainWindow.axaml): FluentAvalonia's
+        // InfoBar localization service constructs CultureInfo("en-US"), which throws under
+        // InvariantGlobalization before the window ever appears.
+        var bar = this.FindControl<Border>("ShellNotice");
+        if (bar is null) return;
 
-        _infoBar.Title = notice.Title;
-        _infoBar.Message = notice.Message;
-        _infoBar.Severity = notice.Level switch
+        var title = this.FindControl<TextBlock>("ShellNoticeTitle");
+        var message = this.FindControl<TextBlock>("ShellNoticeMessage");
+        var dot = this.FindControl<Border>("ShellNoticeDot");
+        if (title is null || message is null || dot is null) return;
+
+        title.Text = notice.Title;
+        message.Text = notice.Message;
+
+        var accent = notice.Level switch
         {
-            NoticeLevel.Success => InfoBarSeverity.Success,
-            NoticeLevel.Warning => InfoBarSeverity.Warning,
-            NoticeLevel.Error => InfoBarSeverity.Error,
-            _ => InfoBarSeverity.Informational
+            NoticeLevel.Success => SuccessBrush,
+            NoticeLevel.Warning => WarningBrush,
+            NoticeLevel.Error => DangerBrush,
+            _ => AccentBrush
         };
-        _infoBar.IsOpen = true;
+        dot.Background = accent;
+        title.Foreground = accent;
+
+        bar.IsVisible = true;
     });
+
+    private static IBrush? _successBrush, _warningBrush, _dangerBrush, _accentBrush;
+
+    private static IBrush SuccessBrush => _successBrush ??= ResolveBrush("SuccessBrush");
+    private static IBrush WarningBrush => _warningBrush ??= ResolveBrush("WarningBrush");
+    private static IBrush DangerBrush => _dangerBrush ??= ResolveBrush("DangerBrush");
+    private static IBrush AccentBrush => _accentBrush ??= ResolveBrush("AccentBrush");
+
+    private static IBrush ResolveBrush(string key) =>
+        Application.Current?.TryGetResource(key, null, out var value) == true && value is IBrush brush
+            ? brush
+            : Brushes.Gray;
+
+    private void ShellNoticeClose_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var bar = this.FindControl<Border>("ShellNotice");
+        if (bar is not null) bar.IsVisible = false;
+    }
 
     // ----------------------------------------------------------------------- tray
 

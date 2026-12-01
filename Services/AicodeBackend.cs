@@ -227,12 +227,17 @@ public sealed class AicodeBackend : IDisposable
         return "sess-" + Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
     }
 
-    private async Task<CallContext> PrepareAsync(CancellationToken ct)
+    private async Task<CallContext> PrepareAsync(CancellationToken ct, FailureTrail? trail = null)
     {
-        var account = _accounts.PickAvailableAccount()
-                      ?? throw new ProxyException(503,
-                          "No Google account is available. Add an account or wait for its quota cooldown to expire.",
-                          "api_error", "no_accounts");
+        var account = _accounts.PickAvailableAccount();
+        if (account is null)
+        {
+            // Every account is parked/disabled — surface the real rotating failure that got us
+            // here (401 refresh rejection, 403 verify-gate) instead of a generic 503.
+            throw trail?.AsProxyException() ?? new ProxyException(503,
+                "No Google account is available. Add an account or wait for its cooldown to expire.",
+                "api_error", "no_accounts");
+        }
 
         var token = await _accounts.GetAccessTokenAsync(account, ct);
         var metadata = new Metadata { { "authorization", "Bearer " + token } };
@@ -274,11 +279,11 @@ public sealed class AicodeBackend : IDisposable
         // advance past the account a quota failure had just switched to.
         _accounts.BeginRequest();
 
-        ProxyException? last = null;
+        var last = new FailureTrail();
 
         for (var attempt = 0; attempt < MaxAccountAttempts; attempt++)
         {
-            var context = await PrepareAsync(ct);
+            var context = await PrepareAsync(ct, last);
 
             try
             {
@@ -295,13 +300,48 @@ public sealed class AicodeBackend : IDisposable
                 if (!ShouldRotate(mapped, ex, context.Account, out var retryAfter))
                     throw mapped;
 
-                last = mapped;
+                last.Observe(mapped);
                 _accounts.MarkQuotaError(context.Account.Id, retryAfter);
             }
         }
 
-        throw last ?? new ProxyException(429, "Every saved Google account is out of quota right now.",
-            "rate_limit_error", "quota_exhausted");
+        throw last.AsProxyException();
+    }
+
+    /// <summary>
+    /// Remembers the most specific rotating failure so the "every account failed" error keeps the
+    /// real cause (a 401 refresh rejection, a 403 "Verify your account" gate) instead of a blanket
+    /// 429 quota message. Precedence: auth (401) beats permission (403) beats rate-limit (429)
+    /// beats anything else, because that is the order a user needs to act on.
+    /// </summary>
+    private sealed class FailureTrail
+    {
+        private ProxyException? _auth;      // 401
+        private ProxyException? _permission; // 403
+        private ProxyException? _quota;     // 429
+        private ProxyException? _first;
+
+        public void Observe(ProxyException error)
+        {
+            _first ??= error;
+            switch (error.StatusCode)
+            {
+                case 401: _auth ??= error; break;
+                case 403: _permission ??= error; break;
+                case 429: _quota ??= error; break;
+            }
+        }
+
+        public ProxyException AsProxyException()
+        {
+            if (_auth is not null) return _auth;
+            if (_permission is not null) return _permission;
+            if (_quota is not null) return _quota;
+
+            return _first ?? new ProxyException(429,
+                "Every saved Google account is out of quota right now.",
+                "rate_limit_error", "quota_exhausted");
+        }
     }
 
     // ---------------------------------------------------------------- streaming
@@ -324,11 +364,11 @@ public sealed class AicodeBackend : IDisposable
         // path: the retry loop below must not consume a second slot after a quota failure.
         _accounts.BeginRequest();
 
-        ProxyException? last = null;
+        var last = new FailureTrail();
 
         for (var attempt = 0; attempt < MaxAccountAttempts; attempt++)
         {
-            var context = await PrepareAsync(ct);
+            var context = await PrepareAsync(ct, last);
             onAccountSelected?.Invoke(context.Account.Label);
 
             AsyncServerStreamingCall<GenerateContentResponse>? call = null;
@@ -343,7 +383,7 @@ public sealed class AicodeBackend : IDisposable
                 if (!ShouldRotate(mapped, ex, context.Account, out var retryAfter))
                     throw mapped;
 
-                last = mapped;
+                last.Observe(mapped);
                 _accounts.MarkQuotaError(context.Account.Id, retryAfter);
                 continue;
             }
@@ -380,7 +420,7 @@ public sealed class AicodeBackend : IDisposable
                         if (yielded || !ShouldRotate(mapped, rpc, context.Account, out var retryAfter))
                             throw mapped;
 
-                        last = mapped;
+                        last.Observe(mapped);
                         _accounts.MarkQuotaError(context.Account.Id, retryAfter);
                         rotate = true;
                         break;
@@ -408,8 +448,7 @@ public sealed class AicodeBackend : IDisposable
             if (!rotate) yield break;
         }
 
-        throw last ?? new ProxyException(429, "Every saved Google account is out of quota right now.",
-            "rate_limit_error", "quota_exhausted");
+        throw last.AsProxyException();
     }
 
     // ------------------------------------------------------------------- quota
