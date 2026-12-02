@@ -760,8 +760,9 @@ public sealed class AicodeBackend : IDisposable
                         var callId = call["id"]?.GetValue<string>();
                         if (string.IsNullOrEmpty(callId))
                         {
-                            // Deterministic fallback id; Apply() derives the same key.
-                            callId = DeterministicCallId(call);
+                            // Deterministic fallback id; ToolCalls() hands the client the same id,
+                            // so the next-turn echo hits this entry.
+                            callId = ToolCallId.Deterministic(call);
                         }
                         if (_items.TryAdd(callId, (DateTimeOffset.UtcNow, signature))) changed = true;
                     }
@@ -794,7 +795,7 @@ public sealed class AicodeBackend : IDisposable
                     if (po["functionCall"] is JsonObject call)
                     {
                         key = call["id"]?.GetValue<string>();
-                        if (string.IsNullOrEmpty(key)) key = DeterministicCallId(call);
+                        if (string.IsNullOrEmpty(key)) key = ToolCallId.Deterministic(call);
                     }
                     else if (po["text"]?.GetValue<string>() is { Length: > 0 } text)
                     {
@@ -817,21 +818,9 @@ public sealed class AicodeBackend : IDisposable
             if (changed) Save();
         }
 
-        // Must match what the backend itself uses when it echoes calls with ids; for id-less
-        // calls both sides derive from name+args, which are stable across turns.
-        private static string DeterministicCallId(JsonObject call)
-        {
-            var raw = (call["name"]?.GetValue<string>() ?? string.Empty) + "\u001f" +
-                      (call["args"]?.ToJsonString() ?? string.Empty);
-            return "auto-" + HashKey(raw);
-        }
-
-        private static string HashKey(string raw)
-        {
-            var hash = System.Security.Cryptography.SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes(raw));
-            return Convert.ToHexString(hash)[..32].ToLowerInvariant();
-        }
+        // Keys for text parts and deterministic call ids come from the shared ToolCallId helper
+        // so the response path and this cache always agree.
+        private static string HashKey(string raw) => ToolCallId.Hash(raw);
 
         private void Trim()
         {

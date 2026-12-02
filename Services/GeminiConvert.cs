@@ -961,11 +961,16 @@ public static class GeminiConvert
             var name = call["name"]?.GetValue<string>() ?? "tool";
             var args = call["args"]?.DeepClone() ?? new JsonObject();
 
+            // The id handed to the client MUST match what the signature cache keyed: an id-less
+            // upstream call gets the deterministic name+args id, so the next-turn echo replays
+            // its thoughtSignature instead of Google rejecting the turn with INVALID_ARGUMENT.
+            var callId = call["id"]?.GetValue<string>() is { Length: > 0 } id
+                ? id
+                : ToolCallId.Deterministic(call);
+
             calls.Add(new JsonObject
             {
-                ["id"] = call["id"]?.GetValue<string>() is { Length: > 0 } id
-                    ? id
-                    : "call_" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(12)).ToLowerInvariant(),
+                ["id"] = callId,
                 ["type"] = "function",
                 ["function"] = new JsonObject
                 {
