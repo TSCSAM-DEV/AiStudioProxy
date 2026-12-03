@@ -64,6 +64,11 @@ and use the token shown in the app footer as the API key. That is the whole setu
 - **Reasoning tokens** surfaced as `usage.completion_tokens_details.reasoning_tokens`, and
   thinking text streamed as DeepSeek-style `reasoning_content` deltas (OpenAI clients ignore
   the extra field; agent clients render it).
+- **Thinking budget control (v0.2.3)** — the Android Studio experiences default to `HIGH`, which
+  spends 100–250 thinking tokens even on a one-word answer, and an agent client replays the whole
+  history at every step, so that cost is paid again on every turn. The proxy now defaults to
+  `LOW` (set `ThinkingLevel` to override, `""` to leave the model default alone), and honours a
+  per-request `reasoning_effort` field when a client wants more or less.
 - **Legacy model aliases** so older client configurations keep working unchanged.
 
 ### Multimodal (v0.2.0)
@@ -104,13 +109,35 @@ and use the token shown in the app footer as the API key. That is the whole setu
 
 ### Reliability details that matter
 
+- **A failed tool call is an error, not a "success" (v0.2.3).** When Google ends a turn with
+  `MALFORMED_FUNCTION_CALL` or `UNEXPECTED_TOOL_CALL` there is no text and no call in the
+  response; mapping that to `stop` told an agent "the model finished normally", so it reported
+  success while nothing had run. Both reasons now surface as a `502 malformed_tool_call`.
+- **Every rotation trigger actually rotates (v0.2.3).** The status table used to be keyed by
+  `"PERMISSION_DENIED"`-style names while the lookup built `"PERMISSIONDENIED"` from the enum, so
+  10 of 16 failure codes became a `502` and rotation never fired. Mapping is now a switch on the
+  enum itself, so a `403 Verify your account` or a `429` rotates to the next account.
+- **Parallel tool calls survive the echo (v0.2.3).** Google signs only the first `functionCall`
+  of a turn; the replay now stamps that signature onto every sibling, which is what fixes
+  `INVALID_ARGUMENT ... missing a thought_signature ... position 2`.
+- **Tool-name sanitization is symmetric (v0.2.3).** Declarations, echoed calls and
+  `functionResponse` parts all use the same safe spelling, so a `default_api:write_file` tool
+  works end to end. The reverse map is a `ConcurrentDictionary`, so parallel requests cannot
+  corrupt it.
 - A `403` from Google's frontend (before the gRPC layer answers) is decoded from the error text
   and treated as a real rotation trigger. Mapped naively it would become a `502`, and the client
   would re-send the whole prompt — appending a second copy of the answer.
 - Streaming never returns `200` with only an error frame: account availability is checked before
   the SSE headers go out.
-- Account rotation during a stream only happens *before* the first content chunk. After bytes are
-  sent, a failure terminates the stream instead of replaying a partial answer.
+- Account rotation during a stream only happens *before* the first content chunk. Usage-only and
+  finish-only frames do not count as content, so a broken account is abandoned even if it sent
+  metadata first. After real bytes are sent, a failure terminates the stream instead of replaying
+  a partial answer.
+- **A conversation ending on a model turn gets a minimal user nudge** instead of failing with
+  `Requests ending with a model turn are not supported` — that is what a client retrying after
+  an aborted generation sends. A trailing turn with unanswered tool calls is left alone.
+- The signature cache is guarded by a lock; a proxy serving parallel requests both reads and
+  writes it on every call.
 - Fixed-time token comparison on every authenticated endpoint.
 
 ### Desktop app
@@ -158,10 +185,10 @@ and use the token shown in the app footer as the API key. That is the whole setu
 [Releases](https://github.com/TSCSAM-DEV/AiStudioProxy/releases) and run it. There is no installer
 and no extraction step — one file, double-click.
 
-**Ubuntu / Debian** — download `aistudioproxy_0.1.0_amd64.deb` and install it:
+**Ubuntu / Debian** — download `aistudioproxy_0.2.3_amd64.deb` and install it:
 
 ```bash
-sudo apt install ./aistudioproxy_0.1.0_amd64.deb
+sudo apt install ./aistudioproxy_0.2.3_amd64.deb
 ```
 
 This puts the app in `/opt/aistudioproxy`, a launcher in `/usr/bin/aistudioproxy`, and a menu
@@ -271,6 +298,8 @@ else, and nothing is sent anywhere except to Google.
   "StartOnLaunch": true,
   "Theme": "System",
   "RotationStrategy": "RoundRobin",
+  "ThinkingLevel": "LOW",
+  "IncludeThoughts": false,
   "UpstreamProxy": null
 }
 ```
@@ -285,6 +314,8 @@ else, and nothing is sent anywhere except to Google.
 | `ConnectTimeoutSeconds` | Connection timeout for the gRPC channel. Clamped to 5–120. |
 | `LegacyAliases` | Honour older model names. Read per request, so no restart needed. |
 | `RotationStrategy` | `RoundRobin`, `HighestRemainingQuota`, or `SequentialFailover`. |
+| `ThinkingLevel` | `MINIMAL`, `LOW`, `MEDIUM`, `HIGH`, or `""` for the model default. Ships as `LOW`. A per-request `reasoning_effort` overrides it. |
+| `IncludeThoughts` | Stream the model's thinking text as `reasoning_content` deltas. Thinking tokens are billed either way, so this changes display only. |
 | `UpstreamProxy` | Optional HTTP/HTTPS proxy for the outbound gRPC connection. |
 
 Out-of-range values are clamped on load, and a corrupt settings file falls back to defaults
@@ -430,7 +461,7 @@ libraries were not embedded — that build is a folder, not a single file.
 mkdir -p pkg/DEBIAN pkg/opt/aistudioproxy pkg/usr/bin pkg/usr/share/applications
 cp publish/linux-x64/AiStudioProxy pkg/opt/aistudioproxy/
 # ... wrapper script, .desktop entry, icons, control file ...
-dpkg-deb --build pkg aistudioproxy_0.1.0_amd64.deb
+dpkg-deb --build pkg aistudioproxy_0.2.3_amd64.deb
 ```
 
 The package requires only glibc 2.17+, the X11 stack, `libfontconfig1`, and either OpenSSL 1.1

@@ -527,7 +527,8 @@ public sealed class ProxyServerService : IDisposable
         try
         {
             body = await GeminiConvert.BuildGeminiBodyAsync(
-                payload, _settings.Settings.RawToolSchemas, MediaClient, context.RequestAborted);
+                payload, _settings.Settings.RawToolSchemas, MediaClient, context.RequestAborted,
+                _settings.Settings.ThinkingLevel, _settings.Settings.IncludeThoughts);
         }
         catch (ProxyException ex)
         {

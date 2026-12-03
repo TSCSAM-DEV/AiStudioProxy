@@ -23,6 +23,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _startWithWindows;
     [ObservableProperty] private bool _startOnLaunch = true;
     [ObservableProperty] private string _rotationStrategy = "RoundRobin";
+    [ObservableProperty] private string _thinkingLevel = "LOW";
+    [ObservableProperty] private bool _includeThoughts;
     [ObservableProperty] private double _cooldownSeconds = 60;
     [ObservableProperty] private double _timeoutSeconds = 300;
     [ObservableProperty] private string _upstreamProxy = string.Empty;
@@ -58,6 +60,38 @@ public sealed partial class SettingsViewModel : ObservableObject
         "SequentialFailover"
     };
 
+    // "" means "leave the model's own default in place". LOW is the shipped default because the
+    // Android Studio experiences default to HIGH, which burns 100-250 thinking tokens per turn
+    // and an agent client pays that again on every step of a conversation.
+    public IReadOnlyList<string> ThinkingLevelChoices { get; } = new[]
+    {
+        "Low (recommended)",
+        "Minimal",
+        "Medium",
+        "High",
+        "Model default"
+    };
+
+    // The combo shows readable labels; the settings file keeps Google's enum names. An empty
+    // upstream level is what leaves the model default alone.
+    private static string LevelToDisplay(string level) => level switch
+    {
+        "MINIMAL" => "Minimal",
+        "MEDIUM" => "Medium",
+        "HIGH" => "High",
+        "LOW" => "Low (recommended)",
+        _ => "Model default"
+    };
+
+    private static string DisplayToLevel(string display) => display switch
+    {
+        "Minimal" => "MINIMAL",
+        "Medium" => "MEDIUM",
+        "High" => "HIGH",
+        "Low (recommended)" => "LOW",
+        _ => string.Empty
+    };
+
     public IReadOnlyList<string> ThemeChoices { get; } = new[]
     {
         "System",
@@ -85,6 +119,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         StartOnLaunch = s.StartOnLaunch;
         RotationStrategy = s.RotationStrategy;
+        ThinkingLevel = LevelToDisplay(s.ThinkingLevel);
+        IncludeThoughts = s.IncludeThoughts;
         CooldownSeconds = s.AccountCooldownSeconds;
         TimeoutSeconds = s.TimeoutSeconds;
         UpstreamProxy = s.UpstreamProxy ?? string.Empty;
@@ -106,6 +142,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         s.StartWithWindows = StartWithWindows;
         s.StartOnLaunch = StartOnLaunch;
         s.RotationStrategy = RotationStrategy;
+        s.ThinkingLevel = DisplayToLevel(ThinkingLevel);
+        s.IncludeThoughts = IncludeThoughts;
         s.AccountCooldownSeconds = CooldownSeconds;
         s.TimeoutSeconds = TimeoutSeconds;
         s.UpstreamProxy = string.IsNullOrWhiteSpace(UpstreamProxy) ? null : UpstreamProxy.Trim();
@@ -168,6 +206,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnStartWithWindowsChanged(bool value) => IsDirty = true;
     partial void OnStartOnLaunchChanged(bool value) => IsDirty = true;
     partial void OnRotationStrategyChanged(string value) => IsDirty = true;
+    partial void OnThinkingLevelChanged(string value) => IsDirty = true;
+    partial void OnIncludeThoughtsChanged(bool value) => IsDirty = true;
     partial void OnCooldownSecondsChanged(double value) => IsDirty = true;
     partial void OnTimeoutSecondsChanged(double value) => IsDirty = true;
     partial void OnUpstreamProxyChanged(string value) => IsDirty = true;

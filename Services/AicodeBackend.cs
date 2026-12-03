@@ -53,23 +53,54 @@ public sealed class AicodeBackend : IDisposable
         ["gemini-3.5-flash-lite-preview"] = "gemini-3.5-flash-lite"
     };
 
-    private static readonly Dictionary<string, int> RpcStatusCodes = new(StringComparer.Ordinal)
+    // Maps the gRPC status enum onto the HTTP status the OpenAI surface reports. This used to be a
+    // dictionary keyed by "INVALID_ARGUMENT"-style names while the lookup built its key with
+    // StatusCode.ToString().ToUpperInvariant(), which yields "INVALIDARGUMENT" (no underscore).
+    // Ten of the sixteen failure codes — including PERMISSION_DENIED and RESOURCE_EXHAUSTED —
+    // therefore fell through to 502, so ShouldRotate() never saw a 403/429 and account rotation
+    // silently stopped working. A switch on the enum cannot drift out of sync.
+    private static int MapStatus(Grpc.Core.StatusCode code) => code switch
     {
-        ["INVALID_ARGUMENT"] = 400,
-        ["OUT_OF_RANGE"] = 400,
-        ["FAILED_PRECONDITION"] = 400,
-        ["UNAUTHENTICATED"] = 401,
-        ["PERMISSION_DENIED"] = 403,
-        ["NOT_FOUND"] = 404,
-        ["ALREADY_EXISTS"] = 409,
-        ["RESOURCE_EXHAUSTED"] = 429,
-        ["CANCELLED"] = 499,
-        ["UNKNOWN"] = 500,
-        ["INTERNAL"] = 500,
-        ["DATA_LOSS"] = 500,
-        ["UNIMPLEMENTED"] = 501,
-        ["UNAVAILABLE"] = 502,
-        ["DEADLINE_EXCEEDED"] = 504
+        Grpc.Core.StatusCode.InvalidArgument => 400,
+        Grpc.Core.StatusCode.OutOfRange => 400,
+        Grpc.Core.StatusCode.FailedPrecondition => 400,
+        Grpc.Core.StatusCode.Unauthenticated => 401,
+        Grpc.Core.StatusCode.PermissionDenied => 403,
+        Grpc.Core.StatusCode.NotFound => 404,
+        Grpc.Core.StatusCode.AlreadyExists => 409,
+        Grpc.Core.StatusCode.ResourceExhausted => 429,
+        Grpc.Core.StatusCode.Cancelled => 499,
+        Grpc.Core.StatusCode.Unknown => 500,
+        Grpc.Core.StatusCode.Internal => 500,
+        Grpc.Core.StatusCode.DataLoss => 500,
+        Grpc.Core.StatusCode.Unimplemented => 501,
+        Grpc.Core.StatusCode.Unavailable => 502,
+        Grpc.Core.StatusCode.DeadlineExceeded => 504,
+        _ => 502
+    };
+
+    /// <summary>
+    /// Canonical upper-snake name for a status code, used as the error's <c>code</c> field so
+    /// callers can match on it. Kept aligned with <see cref="EmbeddedStatusName"/>.
+    /// </summary>
+    private static string StatusName(Grpc.Core.StatusCode code) => code switch
+    {
+        Grpc.Core.StatusCode.InvalidArgument => "INVALID_ARGUMENT",
+        Grpc.Core.StatusCode.OutOfRange => "OUT_OF_RANGE",
+        Grpc.Core.StatusCode.FailedPrecondition => "FAILED_PRECONDITION",
+        Grpc.Core.StatusCode.Unauthenticated => "UNAUTHENTICATED",
+        Grpc.Core.StatusCode.PermissionDenied => "PERMISSION_DENIED",
+        Grpc.Core.StatusCode.NotFound => "NOT_FOUND",
+        Grpc.Core.StatusCode.AlreadyExists => "ALREADY_EXISTS",
+        Grpc.Core.StatusCode.ResourceExhausted => "RESOURCE_EXHAUSTED",
+        Grpc.Core.StatusCode.Cancelled => "CANCELLED",
+        Grpc.Core.StatusCode.Unknown => "UNKNOWN",
+        Grpc.Core.StatusCode.Internal => "INTERNAL",
+        Grpc.Core.StatusCode.DataLoss => "DATA_LOSS",
+        Grpc.Core.StatusCode.Unimplemented => "UNIMPLEMENTED",
+        Grpc.Core.StatusCode.Unavailable => "UNAVAILABLE",
+        Grpc.Core.StatusCode.DeadlineExceeded => "DEADLINE_EXCEEDED",
+        _ => "UNKNOWN"
     };
 
     private readonly AccountManagerService _accounts;
@@ -347,6 +378,30 @@ public sealed class AicodeBackend : IDisposable
     // ---------------------------------------------------------------- streaming
 
     /// <summary>
+    /// True when a stream frame carries something the client can actually show: a text part, a
+    /// thought part, a functionCall or inline data. Usage-only and finish-only frames do not count.
+    /// </summary>
+    private static bool HasPayload(JsonObject data)
+    {
+        if (data["candidates"] is not JsonArray candidates) return false;
+
+        foreach (var candidate in candidates)
+        {
+            if ((candidate as JsonObject)?["content"] is not JsonObject content) continue;
+            if (content["parts"] is not JsonArray parts) continue;
+
+            foreach (var part in parts)
+            {
+                if (part is not JsonObject po) continue;
+                if (po["functionCall"] is not null || po["inlineData"] is not null) return true;
+                if (po["text"]?.GetValue<string>() is { Length: > 0 }) return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Streams upstream chunks. <paramref name="onAccountSelected"/> fires once the account that
     /// will serve this stream is known, so callers can attribute the request to it instead of
     /// reading a mutable "current account" after the fact.
@@ -440,7 +495,13 @@ public sealed class AicodeBackend : IDisposable
                     }
 
                     _signatures.Remember(data);
-                    yielded = true;
+
+                    // Only a frame carrying real content counts as "already delivered". A
+                    // metadata-only frame (usageMetadata, promptFeedback, empty candidate) shows
+                    // the client nothing, so a failure right after it can still rotate safely;
+                    // treating those as delivery made rotation give up on the first response of a
+                    // broken account.
+                    if (!yielded && HasPayload(data)) yielded = true;
                     yield return data;
                 }
             }
@@ -621,8 +682,8 @@ public sealed class AicodeBackend : IDisposable
 
     private static ProxyException MapRpcException(RpcException ex)
     {
-        var status = ex.StatusCode.ToString().ToUpperInvariant();
-        var mapped = RpcStatusCodes.TryGetValue(status, out var known) ? known : 502;
+        var status = StatusName(ex.StatusCode);
+        var mapped = MapStatus(ex.StatusCode);
 
         var detail = string.IsNullOrWhiteSpace(ex.Status.Detail)
             ? $"Android Studio AICode returned {status}."
@@ -722,6 +783,13 @@ public sealed class AicodeBackend : IDisposable
     /// - text parts: sha256 of the text itself, so a repeated assistant text part replays
     ///   its signature.
     ///
+    /// Parallel calls are the tricky case: when the model emits several functionCall parts in
+    /// one turn, Google signs only the FIRST of them and leaves the rest unsigned. Replaying
+    /// such a turn with only the first signature present makes Google reject the whole request
+    /// with INVALID_ARGUMENT "... missing a thought_signature ... position 2". The fix is to
+    /// remember the turn's signature blob and stamp it onto every sibling call of that same
+    /// assistant turn, which is what <see cref="Remember"/> does below.
+    ///
     /// Persisted under StateDir/signatures.json (24 h TTL, 4096 entries) so a proxy restart
     /// no longer drops every signature mid-session.
     /// </summary>
@@ -734,6 +802,11 @@ public sealed class AicodeBackend : IDisposable
         private readonly Dictionary<string, (DateTimeOffset Created, string Signature)> _items =
             new(StringComparer.Ordinal);
 
+        // The proxy serves parallel requests, and every request both reads (Apply) and writes
+        // (Remember) this table. Without this gate a concurrent write could corrupt the dictionary
+        // mid-read — the kind of race that only shows up as an occasional 502 under load.
+        private readonly object _gate = new();
+
         public SignatureCache(string? persistPath = null)
         {
             _persistPath = persistPath;
@@ -744,78 +817,105 @@ public sealed class AicodeBackend : IDisposable
         {
             if (data["candidates"] is not JsonArray candidates) return;
 
-            var changed = false;
-            foreach (var candidate in candidates)
+            lock (_gate)
             {
-                if ((candidate as JsonObject)?["content"] is not JsonObject content) continue;
-                if (content["parts"] is not JsonArray parts) continue;
-
-                foreach (var part in parts)
+                var changed = false;
+                foreach (var candidate in candidates)
                 {
-                    if (part is not JsonObject po) continue;
-                    if (po["thoughtSignature"]?.GetValue<string>() is not { Length: > 0 } signature) continue;
+                    if ((candidate as JsonObject)?["content"] is not JsonObject content) continue;
+                    if (content["parts"] is not JsonArray parts) continue;
 
-                    if (po["functionCall"] is JsonObject call)
+                    // First pass: collect every signed part in this candidate (one model turn).
+                    // A turn may sign a text part instead of the first call, so all candidates'
+                    // parts are scanned before anything is stamped onto siblings.
+                    var signatures = new List<string>();
+                    foreach (var part in parts)
                     {
-                        var callId = call["id"]?.GetValue<string>();
-                        if (string.IsNullOrEmpty(callId))
-                        {
-                            // Deterministic fallback id; ToolCalls() hands the client the same id,
-                            // so the next-turn echo hits this entry.
-                            callId = ToolCallId.Deterministic(call);
-                        }
-                        if (_items.TryAdd(callId, (DateTimeOffset.UtcNow, signature))) changed = true;
+                        if (part is not JsonObject po) continue;
+                        if (po["thoughtSignature"]?.GetValue<string>() is { Length: > 0 } signature)
+                            signatures.Add(signature);
                     }
-                    else if (po["text"]?.GetValue<string>() is { Length: > 0 } text)
+
+                    if (signatures.Count == 0) continue;
+                    var turnSignature = signatures[0];
+
+                    foreach (var part in parts)
                     {
-                        var textKey = HashKey("text:" + text);
-                        if (_items.TryAdd(textKey, (DateTimeOffset.UtcNow, signature))) changed = true;
+                        if (part is not JsonObject po) continue;
+
+                        if (po["functionCall"] is JsonObject call)
+                        {
+                            var callId = call["id"]?.GetValue<string>();
+                            if (string.IsNullOrEmpty(callId))
+                            {
+                                // Deterministic fallback id; ToolCalls() hands the client the same id,
+                                // so the next-turn echo hits this entry.
+                                callId = ToolCallId.Deterministic(call);
+                            }
+
+                            // Prefer the call's own signature; fall back to the turn's first one so
+                            // siblings of a parallel call are covered too.
+                            var signature = po["thoughtSignature"]?.GetValue<string>() is { Length: > 0 } own
+                                ? own
+                                : turnSignature;
+
+                            if (_items.TryAdd(callId, (DateTimeOffset.UtcNow, signature))) changed = true;
+                        }
+                        else if (po["text"]?.GetValue<string>() is { Length: > 0 } text &&
+                                 po["thoughtSignature"]?.GetValue<string>() is { Length: > 0 } textSignature)
+                        {
+                            var textKey = HashKey("text:" + text);
+                            if (_items.TryAdd(textKey, (DateTimeOffset.UtcNow, textSignature))) changed = true;
+                        }
                     }
                 }
-            }
 
-            if (changed) { Trim(); Save(); }
+                if (changed) { Trim(); Save(); }
+            }
         }
 
         public void Apply(JsonObject body)
         {
             if (body["contents"] is not JsonArray contents) return;
 
-            var changed = false;
-            foreach (var content in contents)
+            lock (_gate)
             {
-                if ((content as JsonObject)?["parts"] is not JsonArray parts) continue;
-
-                foreach (var part in parts)
+                var changed = false;
+                foreach (var content in contents)
                 {
-                    if (part is not JsonObject po) continue;
-                    if (po["thoughtSignature"] is not null) continue;
+                    if ((content as JsonObject)?["parts"] is not JsonArray parts) continue;
 
-                    string? key = null;
-                    if (po["functionCall"] is JsonObject call)
+                    foreach (var part in parts)
                     {
-                        key = call["id"]?.GetValue<string>();
-                        if (string.IsNullOrEmpty(key)) key = ToolCallId.Deterministic(call);
-                    }
-                    else if (po["text"]?.GetValue<string>() is { Length: > 0 } text)
-                    {
-                        key = HashKey("text:" + text);
-                    }
+                        if (part is not JsonObject po) continue;
+                        if (po["thoughtSignature"] is not null) continue;
 
-                    if (key is null || !_items.TryGetValue(key, out var entry)) continue;
+                        string? key = null;
+                        if (po["functionCall"] is JsonObject call)
+                        {
+                            key = call["id"]?.GetValue<string>();
+                            if (string.IsNullOrEmpty(key)) key = ToolCallId.Deterministic(call);
+                        }
+                        else if (po["text"]?.GetValue<string>() is { Length: > 0 } text)
+                        {
+                            key = HashKey("text:" + text);
+                        }
 
-                    if (DateTimeOffset.UtcNow - entry.Created > TimeSpan.FromSeconds(TtlSeconds))
-                    {
-                        _items.Remove(key);
-                        changed = true;
-                        continue;
+                        if (key is null || !_items.TryGetValue(key, out var entry)) continue;
+
+                        if (DateTimeOffset.UtcNow - entry.Created > TimeSpan.FromSeconds(TtlSeconds))
+                        {
+                            _items.Remove(key);
+                            changed = true;
+                            continue;
+                        }
+
+                        po["thoughtSignature"] = entry.Signature;
                     }
-
-                    po["thoughtSignature"] = entry.Signature;
                 }
-            }
 
-            if (changed) Save();
+                if (changed) Save();
+            }
         }
 
         // Keys for text parts and deterministic call ids come from the shared ToolCallId helper

@@ -332,7 +332,10 @@ public static class GeminiConvert
 
                             var functionCall = new JsonObject
                             {
-                                ["name"] = name,
+                                // The declaration went upstream under SafeToolName(name); the echoed
+                                // call must use the same form or Google treats it as an undeclared
+                                // function and rejects the turn (thought_signature mismatch).
+                                ["name"] = SafeToolName(name),
                                 ["args"] = ParseArguments(function?["arguments"])
                             };
                             var callId = co["id"]?.GetValue<string>();
@@ -356,7 +359,8 @@ public static class GeminiConvert
 
                     var functionResponse = new JsonObject
                     {
-                        ["name"] = name,
+                        // Same sanitization as the declaration and the echoed call.
+                        ["name"] = SafeToolName(name),
                         ["response"] = ParseToolResult(content)
                     };
                     if (!string.IsNullOrEmpty(callId)) functionResponse["id"] = callId;
@@ -376,6 +380,22 @@ public static class GeminiConvert
         if (contents.Count == 0)
             throw new ProxyException(400, "No user/assistant content was provided.");
 
+        // Google rejects a request whose conversation ends on a plain model turn ("Requests
+        // ending with a model turn are not supported"). That happens whenever a client retries
+        // after an aborted generation: the assistant message it already received is the last
+        // entry. Append a minimal user nudge so the model continues instead of failing.
+        // A trailing turn that still has unanswered functionCalls is left alone — that history
+        // is genuinely malformed and a nudge would just hide the client's missing tool results.
+        if (contents[^1]["role"]?.GetValue<string>() == "model" &&
+            !HasPendingToolCalls(contents[^1]["parts"] as JsonArray))
+        {
+            contents.Add(new JsonObject
+            {
+                ["role"] = "user",
+                ["parts"] = new JsonArray(new JsonObject { ["text"] = "Continue." })
+            });
+        }
+
         JsonObject? system = null;
         if (systemParts.Count > 0)
         {
@@ -389,6 +409,14 @@ public static class GeminiConvert
     // Synchronous alias for callers that only handle text (no media fetch needed).
     public static (List<JsonObject> Contents, JsonObject? System) ConvertMessages(JsonArray messages) =>
         ConvertMessagesAsync(messages, null, CancellationToken.None).GetAwaiter().GetResult();
+
+    private static bool HasPendingToolCalls(JsonArray? parts)
+    {
+        if (parts is null) return false;
+        foreach (var part in parts)
+            if (part is JsonObject po && po["functionCall"] is not null) return true;
+        return false;
+    }
 
     // ----------------------------------------------------------------- schema
 
@@ -701,6 +729,24 @@ public static class GeminiConvert
         return cleaned;
     }
 
+    // OpenAI clients express thinking depth as reasoning_effort (minimal/low/medium/high).
+    // Mapping it onto Google's ThinkingLevel lets one proxy serve agents that ask for less
+    // thinking per request instead of forcing a single global budget.
+    private static string? ThinkingLevelFrom(JsonObject data)
+    {
+        var effort = data["reasoning_effort"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(effort)) return null;
+
+        return effort.Trim().ToLowerInvariant() switch
+        {
+            "minimal" or "none" => "MINIMAL",
+            "low" => "LOW",
+            "medium" => "MEDIUM",
+            "high" => "HIGH",
+            _ => null
+        };
+    }
+
     public static JsonArray? ConvertTools(JsonNode? tools, bool rawSchemas = true)
     {
         if (tools is not JsonArray array || array.Count == 0) return null;
@@ -748,19 +794,36 @@ public static class GeminiConvert
     // Google rejects function names outside [a-zA-Z0-9_.-]; the OpenAI protocol is looser.
     // The sanitizer maps offending names to a safe form and remembers the reverse mapping so
     // tool calls coming back can be translated to the original name the client expects.
-    private static readonly Dictionary<string, string> ToolNameRestore = new(StringComparer.Ordinal);
+    // ConcurrentDictionary: a proxy serves parallel requests, and a plain Dictionary corrupted by
+    // two simultaneous declares would throw or spin. The map is process-wide on purpose — a
+    // given safe name always restores to the same client spelling, so a shared table is correct
+    // and collision resolution stays deterministic across requests.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string>
+        ToolNameRestore = new(StringComparer.Ordinal);
+
+    private const int ToolNameRestoreLimit = 4096;
 
     private static string SafeToolName(string name)
     {
-        if (name.Length <= 64 && System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-zA-Z0-9_.-]+$"))
-            return name;
+        // Even an already-safe name goes through the map: without that registration a different
+        // client name that sanitizes to the same text could claim the reverse mapping, and the
+        // safe name would later be handed back to the client as the other tool's spelling.
+        var needsRewrite = name.Length > 64 ||
+                           !System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-zA-Z0-9_.-]+$");
 
-        var chars = name.Select(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-'
-            ? c : '_').ToArray();
-        var safe = new string(chars);
-        if (safe.Length > 64) safe = safe[..64];
+        var safe = name;
+        if (needsRewrite)
+        {
+            var chars = name.Select(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-'
+                ? c : '_').ToArray();
+            safe = new string(chars);
+            if (safe.Length > 64) safe = safe[..64];
+        }
+
         // Collisions between different originals mapping to the same safe form are resolved by
-        // appending a short hash suffix.
+        // appending a short hash suffix derived from the original name. The suffix is deterministic,
+        // so calling this again for the same name returns the same result; an exact re-registration
+        // is a no-op.
         if (ToolNameRestore.TryGetValue(safe, out var taken) && taken != name)
         {
             var suffix = Convert.ToHexString(
@@ -768,6 +831,11 @@ public static class GeminiConvert
                     System.Text.Encoding.UTF8.GetBytes(name)))[..6].ToLowerInvariant();
             safe = (safe[..Math.Min(safe.Length, 57)]) + "_" + suffix;
         }
+
+        // A pathological client could stream endless unique tool names; keep the table bounded.
+        if (ToolNameRestore.Count >= ToolNameRestoreLimit && !ToolNameRestore.ContainsKey(safe))
+            return safe;
+
         ToolNameRestore[safe] = name;
         return safe;
     }
@@ -814,7 +882,7 @@ public static class GeminiConvert
 
     public static async Task<JsonObject> BuildGeminiBodyAsync(
         JsonObject data, bool rawSchemas = true, HttpClient? mediaClient = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string? thinkingLevel = null, bool includeThoughts = false)
     {
         var messages = data["messages"] as JsonArray ?? new JsonArray();
         var (contents, system) = await ConvertMessagesAsync(messages, mediaClient, ct);
@@ -881,6 +949,21 @@ public static class GeminiConvert
         {
             foreach (var (key, value) in extraGeneration)
                 generation[key] = value?.DeepClone();
+        }
+
+        // Thinking budget. Android Studio's agent experiences default to HIGH, which spends
+        // 100-250 thinking tokens on even a one-word answer; an agent client replays the whole
+        // history at every step, so that is paid again each turn. A per-request value (from
+        // reasoning_effort, below) wins over the app setting, and an explicit thinkingConfig
+        // supplied through extra_body wins over both.
+        var explicitThinking = generation["thinkingConfig"] as JsonObject;
+        var requestedLevel = ThinkingLevelFrom(data) ?? thinkingLevel;
+        if (explicitThinking is null && (!string.IsNullOrEmpty(requestedLevel) || includeThoughts))
+        {
+            var thinking = new JsonObject();
+            if (!string.IsNullOrEmpty(requestedLevel)) thinking["thinkingLevel"] = requestedLevel;
+            if (includeThoughts) thinking["includeThoughts"] = true;
+            if (thinking.Count > 0) generation["thinkingConfig"] = thinking;
         }
 
         var tools = ConvertTools(data["tools"], rawSchemas);
@@ -997,6 +1080,15 @@ public static class GeminiConvert
         };
     }
 
+    /// <summary>
+    /// Google reports a broken tool call through the finish reason, not through an error: the
+    /// response simply ends with no text and no functionCall. Mapping that to <c>stop</c> told the
+    /// client "the model finished normally", so an agent that had asked for a file write reported
+    /// success while nothing had happened. These two reasons must surface as an upstream failure.
+    /// </summary>
+    public static bool IsBrokenToolCall(string? reason) =>
+        reason is "MALFORMED_FUNCTION_CALL" or "UNEXPECTED_TOOL_CALL";
+
     public static JsonObject? UsageFrom(JsonObject data)
     {
         if (data["usageMetadata"] is not JsonObject usage) return null;
@@ -1033,6 +1125,12 @@ public static class GeminiConvert
         foreach (var candidate in candidates)
         {
             if (candidate is not JsonObject co) continue;
+
+            var finishReason = co["finishReason"]?.GetValue<string>();
+            if (IsBrokenToolCall(finishReason))
+                throw new ProxyException(502,
+                    $"Google rejected the model's tool call ({finishReason}); retry the turn.",
+                    "api_error", "malformed_tool_call");
 
             var parts = (co["content"] as JsonObject)?["parts"] as JsonArray ?? new JsonArray();
             var text = string.Concat(parts
@@ -1165,6 +1263,11 @@ public static class GeminiConvert
                     }
 
                     var reason = co["finishReason"]?.GetValue<string>();
+                    if (IsBrokenToolCall(reason))
+                        throw new ProxyException(502,
+                            $"Google rejected the model's tool call ({reason}); retry the turn.",
+                            "api_error", "malformed_tool_call");
+
                     if (!string.IsNullOrEmpty(reason) && !_sentFinish)
                     {
                         _sentFinish = true;

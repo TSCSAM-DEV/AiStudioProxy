@@ -158,6 +158,18 @@ public sealed class AppSettings
     // inlined as base64. Disable to have them rejected with a 400 like before.
     public bool FetchRemoteMedia { get; set; } = true;
 
+    // Thinking budget forwarded to Google. Android Studio's own agent defaults to HIGH, which
+    // spends 100-250 thinking tokens even on a one-word answer; an agent client re-sends the
+    // whole history every turn, so that cost is paid again at each step. LOW keeps tool-call
+    // accuracy while collapsing thinking tokens to ~0. One of "", "MINIMAL", "LOW", "MEDIUM",
+    // "HIGH" ("" leaves the model's own default in place).
+    public string ThinkingLevel { get; set; } = "LOW";
+
+    // Ask Google to return the model's thinking text too. It reaches the client as OpenAI's
+    // reasoning_content deltas, which agent clients render as a progress trace. The thinking
+    // tokens are billed either way, so this costs nothing extra.
+    public bool IncludeThoughts { get; set; }
+
     public string Theme { get; set; } = "System";
     public string RotationStrategy { get; set; } = "RoundRobin";
 
@@ -176,6 +188,10 @@ public sealed class AppSettings
         if (RotationStrategy is not ("RoundRobin" or "HighestRemainingQuota" or "SequentialFailover"))
             RotationStrategy = "RoundRobin";
         if (string.IsNullOrWhiteSpace(Model)) Model = "gemini-3.6-flash";
+
+        ThinkingLevel = (ThinkingLevel ?? string.Empty).Trim().ToUpperInvariant();
+        if (ThinkingLevel is not ("" or "MINIMAL" or "LOW" or "MEDIUM" or "HIGH"))
+            ThinkingLevel = "LOW";
 
         if (string.IsNullOrWhiteSpace(UpstreamProxy)) UpstreamProxy = null;
     }

@@ -81,7 +81,7 @@
         <StackPanel Spacing="6">
           <TextBlock Text="ROUTING" Classes="section" />
           <Border Classes="group">
-            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
 
               <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
                 <TextBlock Text="Default model" Classes="rowtitle" />
@@ -108,11 +108,38 @@
                       Background="{DynamicResource CardStrokeBrush}" />
 
               <StackPanel Grid.Row="4" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Thinking level" Classes="rowtitle" />
+                <TextBlock Classes="rowhint"
+                           Text="How much the model thinks before answering. Android Studio defaults to HIGH, which spends 100-250 thinking tokens even on a one-word reply and an agent client pays that on every turn. LOW keeps tool-call accuracy at roughly zero thinking cost. Leave blank to use the model default." />
+              </StackPanel>
+              <ComboBox Grid.Row="4" Grid.Column="1" Width="240"
+                        ItemsSource="{Binding ThinkingLevelChoices}"
+                        SelectedItem="{Binding ThinkingLevel, Mode=TwoWay}" />
+
+              <Border Grid.Row="5" Grid.ColumnSpan="2" Height="1" Margin="0,12"
+                      Background="{DynamicResource CardStrokeBrush}" />
+
+              <StackPanel Grid.Row="6" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
+                <TextBlock Text="Stream thinking as reasoning_content" Classes="rowtitle" />
+                <TextBlock Classes="rowhint"
+                           Text="Return the model's thinking text to the client as reasoning_content deltas. Thinking tokens are billed either way, so this costs nothing extra; it only changes what the client displays." />
+              </StackPanel>
+              <ToggleSwitch Grid.Row="6" Grid.Column="1" HorizontalAlignment="Right"
+                            IsChecked="{Binding IncludeThoughts, Mode=TwoWay}" />
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <StackPanel Spacing="6">
+          <TextBlock Text="ACCOUNT ROTATION" Classes="section" />
+          <Border Classes="group">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto">
+              <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3" Margin="0,0,16,0">
                 <TextBlock Text="Quota cooldown (seconds)" Classes="rowtitle" />
                 <TextBlock Classes="rowhint"
                            Text="How long an account is parked after Google reports RESOURCE_EXHAUSTED. Minimum 60." />
               </StackPanel>
-              <NumericUpDown Grid.Row="4" Grid.Column="1" Width="240"
+              <NumericUpDown Grid.Row="0" Grid.Column="1" Width="240"
                              Minimum="60" Maximum="3600" Increment="30"
                              Value="{Binding CooldownSeconds, Mode=TwoWay}" />
             </Grid>
